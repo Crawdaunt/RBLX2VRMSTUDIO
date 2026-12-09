@@ -181,11 +181,12 @@ function connectWS() {
   });
 }
 
-// Standalone public visitor mode when ?vrm=/api/jobs/<id>/<file>.vrm is provided
+// Standalone public visitor mode ONLY on remote public hosts (never disable WS sync on localhost!)
 const standaloneVrmParam = params.get('vrm');
-const isStandaloneOverlay = Boolean(standaloneVrmParam && standaloneVrmParam.startsWith('/api/'));
+const isLocalHost = ['127.0.0.1', 'localhost', '::1'].includes(window.location.hostname);
+const isStandaloneOverlay = Boolean(!isLocalHost && standaloneVrmParam && standaloneVrmParam.startsWith('/api/'));
 
-// Initial state fetch + WS connect (skipped in standalone visitor overlay mode)
+// Initial state fetch + WS connect (always active on localhost so /dock & hotkeys control /obs live)
 if (isStandaloneOverlay) {
   applyBackground(params.get('bg') || 'transparent');
   ensureVrmLoaded(standaloneVrmParam);
@@ -196,7 +197,7 @@ if (isStandaloneOverlay) {
       return r.json();
     })
     .then((d) => applyIncomingState(d.state))
-    .catch(() => ensureVrmLoaded(obsState.vrm_url));
+    .catch(() => ensureVrmLoaded(standaloneVrmParam || obsState.vrm_url));
   connectWS();
 }
 

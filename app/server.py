@@ -166,8 +166,17 @@ app.add_middleware(
 
 @app.middleware("http")
 async def security_and_cache_headers(request: Request, call_next):
+    # Tolerate accidental '/obs' or '/dock' suffix in OBS Script server_url (e.g. /obs/api/obs/trigger -> /api/obs/trigger)
+    raw_path = request.scope.get("path", "")
+    if raw_path.startswith("/obs/api/"):
+        request.scope["path"] = raw_path[4:]
+    elif raw_path.startswith("/dock/api/"):
+        request.scope["path"] = raw_path[5:]
+    elif raw_path in ("/obs/obs", "/dock/obs"):
+        request.scope["path"] = "/obs"
+
     response = await call_next(request)
-    p = request.url.path
+    p = request.scope.get("path", request.url.path)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     if p in ("/", "/dock"):

@@ -86,6 +86,12 @@ if ffi_ok and ffi.os == "Windows" then
                 DWORD dwFlags,
                 DWORD_PTR dwContext
             );
+            BOOL InternetReadFile(
+                HINTERNET hFile,
+                LPVOID lpBuffer,
+                DWORD dwNumberOfBytesToRead,
+                DWORD* lpdwNumberOfBytesRead
+            );
             BOOL InternetCloseHandle(HINTERNET hInternet);
 
             typedef struct {
@@ -151,6 +157,9 @@ local function http_get_silent(path)
             local flags = INTERNET_FLAG_RELOAD + INTERNET_FLAG_NO_CACHE_WRITE
             local h_url = wininet.InternetOpenUrlA(h_inet, url, nil, 0, flags, 0)
             if h_url ~= nil then
+                local drain_buf = ffi.new("char[512]")
+                local bytes_read = ffi.new("DWORD[1]")
+                wininet.InternetReadFile(h_url, drain_buf, 512, bytes_read)
                 wininet.InternetCloseHandle(h_url)
                 wininet.InternetCloseHandle(h_inet)
                 return true
@@ -480,7 +489,12 @@ end
 function script_update(settings)
     local url = obs.obs_data_get_string(settings, "server_url")
     if url ~= nil and url ~= "" then
-        server_url = string.gsub(url, "/+$", "")
+        url = string.gsub(url, "%?.*$", "")
+        url = string.gsub(url, "/+$", "")
+        url = string.gsub(url, "/obs$", "")
+        url = string.gsub(url, "/dock$", "")
+        url = string.gsub(url, "/+$", "")
+        server_url = url
     end
     local tscene = obs.obs_data_get_string(settings, "target_scene_name")
     if tscene ~= nil and tscene ~= "" then

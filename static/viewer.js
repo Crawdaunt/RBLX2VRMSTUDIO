@@ -18,6 +18,7 @@ const statSprings = document.getElementById('stat-springs');
 const statSize = document.getElementById('stat-size');
 
 let serverHasApiKey = false;
+let isPublicWebMode = false;
 
 // --- Top-Level View Navigation ---
 function switchMainView(viewName) {
@@ -210,7 +211,9 @@ function setDownloadLinks(vrmUrl, filename, packUrl = null) {
   }
   const obsOverlayLink = document.querySelector('a[href^="/obs"]');
   if (obsOverlayLink && vrmUrl) {
-    obsOverlayLink.href = `/obs?preview=1&vrm=${encodeURIComponent(vrmUrl)}`;
+    obsOverlayLink.href = isPublicWebMode
+      ? `/obs?preview=1&vrm=${encodeURIComponent(vrmUrl)}`
+      : '/obs?preview=1';
   }
   if (btnDownloadPack) {
     if (packUrl) {
@@ -780,7 +783,8 @@ fetch('/api/health')
   .then((r) => r.json())
   .then((h) => {
     serverHasApiKey = Boolean(h.server_api_key_configured);
-    if (h.public_web_mode) {
+    isPublicWebMode = Boolean(h.public_web_mode);
+    if (isPublicWebMode) {
       document.querySelector('a[href="/dock"]')?.classList.add('hidden');
     }
     const badge = document.getElementById('server-key-badge');
