@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RBLX2VRM — OBS Control Dock &amp; Keybinds</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <style>
+    html, body {
+      overflow-y: auto;
+      height: auto;
+      min-height: 100%;
+      background: var(--bg);
+    }
+    .dock-shell {
+      max-width: 520px;
+      margin: 0 auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .dock-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 11px;
+    }
+    .dock-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 13.5px;
+    }
+    .conn-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--muted);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      padding: 3px 8px;
+      border-radius: 999px;
+    }
+    .pad-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 7px;
+    }
+    .pad-grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+    .expr-pad {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 5px;
+      padding: 9px 10px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      color: var(--text);
+      cursor: pointer;
+      text-align: left;
+      transition: 0.14s ease;
+      min-height: 54px;
+    }
+    .expr-pad:hover {
+      border-color: var(--accent);
+      background: #1a2234;
+    }
+    .expr-pad.active {
+      background: linear-gradient(135deg, rgba(99, 102, 241, 0.28), rgba(34, 211, 238, 0.16));
+      border-color: var(--cyan);
+      box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.35);
+    }
+    .expr-pad.recording {
+      border-color: var(--warn);
+      background: rgba(251, 191, 36, 0.14);
+      animation: pulseWarn 1s infinite alternate;
+    }
+    @keyframes pulseWarn {
+      from { box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.3); }
+      to   { box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.65); }
+    }
+    .pad-top {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+    }
+    .pad-name {
+      font-weight: 700;
+      font-size: 12px;
+      line-height: 1.2;
+    }
+    .pad-sub {
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+    .kb-badge {
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: rgba(11, 14, 20, 0.85);
+      border: 1px solid var(--border);
+      color: var(--cyan);
+      white-space: nowrap;
+    }
+    .kb-badge.unbound {
+      color: var(--muted);
+      opacity: 0.6;
+    }
+    .kb-badge.conflict {
+      color: var(--danger);
+      border-color: rgba(248, 113, 113, 0.5);
+    }
+    .vu-track {
+      width: 100%;
+      height: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .vu-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--success), var(--cyan));
+      transition: width 0.05s linear;
+    }
+    .copy-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 6px;
+      align-items: center;
+    }
+    .copy-input {
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 11px !important;
+      padding: 6px 8px !important;
+    }
+    .bind-banner {
+      font-size: 11.5px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: rgba(251, 191, 36, 0.12);
+      border: 1px solid rgba(251, 191, 36, 0.45);
+      color: #fde68a;
+    }
+  </style>
+</head>
+<body>
+  <div class="dock-shell">
+    <!-- HEADER -->
+    <div class="dock-header">
+      <div class="dock-title">
+        <span>RBLX2VRM Deck</span>
+        <span class="brand-badge">OBS</span>
+      </div>
+      <div class="row">
+        <a href="/obs?preview=1" target="_blank" class="btn btn-sm" title="Preview OBS Overlay">Overlay</a>
+        <div class="conn-pill">
+          <span class="status-dot" id="ws-dot"></span>
+          <span id="ws-text">Connecting</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ACTIVE STATE & KEYBIND EDIT MODE -->
+    <div class="card">
+      <div class="card-title">
+        <span>Expressions &amp; Keybinds</span>
+        <button id="btn-bind-mode" class="btn btn-sm">Edit Keybinds</button>
+      </div>
+
+      <div id="bind-banner" class="bind-banner hidden">
+        <b>Keybind Edit Mode:</b> Click any expression or pose pad below, then press a key combo (e.g. <code>Alt+2</code>, <code>F5</code>, <code>Ctrl+Shift+1</code>). Press <code>Backspace</code> to clear or <code>Esc</code> to cancel.
+      </div>
+
+      <div id="expr-grid" class="pad-grid"></div>
+
+      <details class="help-box" style="padding:7px 9px;">
+        <summary style="cursor:pointer; font-weight:600; color:var(--text);">More Mouth &amp; Blink Keybinds (:3 Vowels)</summary>
+        <div id="viseme-grid" class="pad-grid" style="margin-top:8px;"></div>
+      </details>
+
+      <div class="toggle-row">
+        <span>Windows Global Hotkeys (Works in Games)</span>
+        <input id="chk-global-hk" type="checkbox" checked />
+      </div>
+      <div class="toggle-row">
+        <span>Press Same Key Again → Return Neutral</span>
+        <input id="chk-toggle-neutral" type="checkbox" checked />
+      </div>
+      <div class="row" style="justify-content:space-between;">
+        <span id="hk-summary" style="font-size:11px; color:var(--muted);">Global hotkeys active</span>
+        <button id="btn-reset-binds" class="btn btn-sm">Reset Default Keys</button>
+      </div>
+    </div>
+
+    <!-- POSES -->
+    <div class="card">
+      <div class="card-title">
+        <span>Avatar Poses</span>
+        <span id="active-readout" style="color:var(--cyan); text-transform:none; font-size:11px;">neutral • apose</span>
+      </div>
+      <div id="pose-grid" class="pad-grid"></div>
+    </div>
+
+    <!-- MIC LIP-SYNC & AUTO BLINK -->
+    <div class="card">
+      <div class="card-title">
+        <span>OBS Mic Lip-Sync &amp; Idle</span>
+      </div>
+      <div class="grid-2">
+        <button id="btn-mic-toggle" class="btn btn-sm active-pill">Mic Lip-Sync: ON</button>
+        <button id="btn-blink-toggle" class="btn btn-sm active-pill">Auto-Blink: ON</button>
+      </div>
+      <button id="btn-demo-talk" class="btn btn-sm">Demo Talk (:3 Cycle): OFF</button>
+
+      <label>
+        <div class="row" style="justify-content:space-between;">
+          <span>Microphone Source</span>
+          <span id="mic-active-lbl" style="color:var(--success); font-size:11px;">Listening...</span>
+        </div>
+        <select id="sel-mic"></select>
+      </label>
+
+      <div class="vu-track" title="Live Microphone Lip-Sync Level">
+        <div id="vu-fill" class="vu-fill"></div>
+      </div>
+
+      <div class="slider-row">
+        <span>Mic Gain</span>
+        <input id="rng-gain" type="range" min="0.5" max="6.0" step="0.1" value="2.4" />
+        <span id="lbl-gain">2.4x</span>
+      </div>
+
+      <div class="slider-row">
+        <span>Noise Gate</span>
+        <input id="rng-thresh" type="range" min="0.001" max="0.030" step="0.0005" value="0.0035" />
+        <span id="lbl-thresh">0.004</span>
+      </div>
+    </div>
+
+    <!-- CAMERA FRAMING & CHROMA BACKGROUND -->
+    <div class="card">
+      <div class="card-title">
+        <span>OBS Camera &amp; Background</span>
+        <button id="btn-reset-cam" class="btn btn-sm">Reset View</button>
+      </div>
+
+      <div class="pad-grid-3">
+        <button class="btn btn-sm cam-preset-btn active-pill" data-preset="upper">Waist-Up</button>
+        <button class="btn btn-sm cam-preset-btn" data-preset="face">Face</button>
+        <button class="btn btn-sm cam-preset-btn" data-preset="full">Full Body</button>
+      </div>
+
+      <div class="slider-row">
+        <span>Zoom</span>
+        <input id="rng-zoom" type="range" min="0.6" max="2.2" step="0.05" value="1.00" />
+        <span id="lbl-zoom">1.00</span>
+      </div>
+
+      <div class="slider-row">
+        <span>Vertical</span>
+        <input id="rng-offy" type="range" min="-0.5" max="0.5" step="0.02" value="0.00" />
+        <span id="lbl-offy">0.00</span>
+      </div>
+
+      <div class="slider-row">
+        <span>Horizontal</span>
+        <input id="rng-offx" type="range" min="-0.6" max="0.6" step="0.02" value="0.00" />
+        <span id="lbl-offx">0.00</span>
+      </div>
+
+      <div class="grid-2">
+        <label>
+          Overlay Background
+          <select id="sel-bg">
+            <option value="transparent">Transparent (OBS Alpha)</option>
+            <option value="green">Green Screen (#00FF00)</option>
+            <option value="blue">Blue Screen (#0047FF)</option>
+            <option value="studio">Dark Studio Card</option>
+          </select>
+        </label>
+        <label>
+          Active VRM Model
+          <select id="sel-model"></select>
+        </label>
+      </div>
+    </div>
+
+    <!-- OBS QUICK SETUP HELPER -->
+    <div class="card">
+      <div class="card-title"><span>Attach to OBS Studio</span></div>
+      <div class="help-box" style="display:flex; flex-direction:column; gap:7px;">
+        <div>
+          <b>1. Transparent Avatar Overlay</b> (<i>Sources → + → Browser</i>, 1280×720, 60 FPS):
+          <div class="copy-row" style="margin-top:3px;">
+            <input id="url-obs" class="copy-input" type="text" readonly value="http://127.0.0.1:8765/obs" />
+            <button class="btn btn-sm copy-btn" data-target="url-obs">Copy</button>
+          </div>
+        </div>
+        <div>
+          <b>2. OBS Control Dock</b> (<i>OBS → Docks → Custom Browser Docks</i>):
+          <div class="copy-row" style="margin-top:3px;">
+            <input id="url-dock" class="copy-input" type="text" readonly value="http://127.0.0.1:8765/dock" />
+            <button class="btn btn-sm copy-btn" data-target="url-dock">Copy</button>
+          </div>
+        </div>
+        <div>
+          <b>3. Native OBS Lua Plugin</b> (<i>OBS → Tools → Scripts → +</i> for native OBS Settings → Hotkeys &amp; 1-click scene source creator):
+          <div class="copy-row" style="margin-top:3px;">
+            <input id="path-lua" class="copy-input" type="text" readonly value="" />
+            <button class="btn btn-sm copy-btn" data-target="path-lua">Copy</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/static/dock.js"></script>
+</body>
+</html>

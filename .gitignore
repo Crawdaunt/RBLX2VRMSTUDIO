@@ -1,0 +1,25 @@
+# Secrets & local runtime configs (NEVER commit API keys or personal state)
+.env
+.env.*
+!.env.example
+obs_config.json
+
+# Generated jobs & user/sample 3D avatar assets (respect Roblox & UGC creator IP)
+jobs/
+samples/
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Backups, local helpers, logs & OS artifacts
+PUSH_TO_GITHUB.bat
+*.bak*
+*.log
+*.tmp
+.DS_Store
+Thumbs.db

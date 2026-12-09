@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RBLX2VRM Studio — Turn Any Roblox Avatar Into a 3D VTuber (.VRM)</title>
+  <link rel="stylesheet" href="/static/styles.css?v=2.0.4" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/",
+        "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3/lib/three-vrm.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- TOP NAVIGATION -->
+  <header class="topbar">
+    <div class="brand">
+      <span>RBLX2VRM Studio</span>
+      <span class="brand-badge">v2.0 Web</span>
+    </div>
+
+    <nav class="nav-pills" aria-label="Main Views">
+      <button class="nav-pill active" data-view="studio">Converter Studio</button>
+      <button class="nav-pill" data-view="requirements">Avatar &amp; System Requirements</button>
+      <button class="nav-pill" data-view="launch">VTuber Apps &amp; Web Deployment</button>
+    </nav>
+
+    <div class="top-actions">
+      <a href="/dock" target="_blank" class="btn btn-primary btn-sm">OBS Keybind Dock</a>
+      <a href="/obs?preview=1" target="_blank" class="btn btn-sm">OBS Overlay</a>
+      <button id="btn-load-sample" class="btn btn-sm">Demo: Suspeeek</button>
+      <a id="btn-download-top" class="btn btn-success btn-sm hidden" download="avatar.vrm">Download .VRM</a>
+    </div>
+  </header>
+
+  <!-- ======================================================================= -->
+  <!-- VIEW 1: INTERACTIVE CONVERTER STUDIO                                    -->
+  <!-- ======================================================================= -->
+  <main id="view-studio" class="view-page workspace">
+    <!-- LEFT PANEL: Input, Pre-Flight Checker & Rig Options -->
+    <aside class="sidebar">
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="roblox">1. By Roblox Username</button>
+        <button class="tab-btn" data-tab="upload">2. Upload 3D Export</button>
+      </div>
+
+      <!-- TAB 1: Roblox Username + Pre-Flight Compatibility Analyzer -->
+      <div id="tab-roblox" class="card">
+        <div class="card-title">
+          <span>Convert Any Roblox Avatar</span>
+          <span id="server-key-badge" class="pill-tag pill-info">Checking API...</span>
+        </div>
+
+        <label>
+          Roblox Username or Numeric User ID
+          <div class="row">
+            <input id="rblx-username" type="text" value="Suspeeek" placeholder="e.g. Suspeeek or 8861470783" />
+            <button id="btn-lookup" class="btn">Check</button>
+          </div>
+        </label>
+
+        <!-- Dynamic Pre-Flight Compatibility Card -->
+        <div id="lookup-preview" class="avatar-preview hidden">
+          <div class="avatar-preview-head">
+            <img id="lookup-thumb" alt="Roblox avatar preview" />
+            <div style="min-width:0;">
+              <div id="lookup-name" style="font-weight:700; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
+              <div id="lookup-meta" style="color:var(--muted); font-size:11px; margin-top:2px;"></div>
+              <span id="lookup-grade" class="pill-tag pill-ok" style="margin-top:5px;">Ready to Rig</span>
+            </div>
+          </div>
+          <div id="compat-checks" class="compat-list"></div>
+        </div>
+
+        <div id="apikey-wrap" style="display:flex; flex-direction:column; gap:7px;">
+          <label>
+            <span id="apikey-label">Roblox Open Cloud API Key (for 3D mesh fetch)</span>
+            <input id="rblx-apikey" type="password" placeholder="Paste x-api-key (never saved on server)" />
+          </label>
+
+          <label class="toggle-row" style="flex-direction:row;">
+            <span style="color:var(--muted); font-size:11.5px;">Remember key locally in my browser</span>
+            <input id="remember-key" type="checkbox" />
+          </label>
+
+          <details class="help-box">
+            <summary style="cursor:pointer; font-weight:600; color:var(--text);">Don't have an Open Cloud Key? (2 Free Options)</summary>
+            <div style="margin-top:6px;">
+              <b>Option A (Free 30-sec API Key):</b><br/>
+              1. Go to <a href="https://create.roblox.com/dashboard/credentials" target="_blank" rel="noopener" style="color:var(--cyan);">create.roblox.com/dashboard/credentials</a><br/>
+              2. Click <b>Create API Key</b> &rarr; add <code>thumbnail</code> / asset read access &rarr; copy key.<br/><br/>
+              <b>Option B (Zero API Key):</b><br/>
+              Switch to the <b>2. Upload 3D Export</b> tab above and upload a `.obj` + `.mtl` + `.png` or `.zip` exported from Roblox Studio!
+            </div>
+          </details>
+        </div>
+
+        <label class="toggle-row" style="flex-direction:row; align-items:flex-start; gap:8px; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:8px;">
+          <input id="chk-tos-roblox" type="checkbox" checked style="margin-top:2px;" />
+          <span style="font-size:11px; color:var(--muted); line-height:1.4;">
+            I confirm I own or have permission to use this avatar &amp; UGC items for personal VTubing, will not resell third-party UGC, and agree to Roblox Terms of Use.
+          </span>
+        </label>
+
+        <button id="btn-convert-roblox" class="btn btn-primary">Convert Avatar to VTuber (.VRM)</button>
+      </div>
+
+      <!-- TAB 2: Zero-Key Upload .obj / .mtl / .png / .zip / .glb -->
+      <div id="tab-upload" class="card hidden">
+        <div class="card-title">
+          <span>Zero-Key 3D File Upload</span>
+          <span class="pill-tag pill-ok">No API Key Needed</span>
+        </div>
+
+        <div id="dropzone" class="dropzone">
+          Drop <b>.zip</b>, <b>.obj + .mtl + .png</b>, or <b>.glb / .gltf / .fbx</b><br/>
+          <span style="font-size:11px;">Max 64 MB • Click to browse files</span>
+          <input id="file-input" type="file" multiple accept=".obj,.mtl,.png,.jpg,.zip,.glb,.gltf,.fbx" class="hidden" />
+        </div>
+
+        <div id="file-list" style="font-size:11px; color:var(--muted);">No files selected</div>
+
+        <div class="help-box">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
+            <b style="color:var(--text);">Roblox Studio 1-Line Avatar Spawner</b>
+            <button id="btn-copy-lua" class="btn btn-sm" type="button">Copy Lua</button>
+          </div>
+          <code id="studio-lua-snippet">local m = game.Players:CreateHumanoidModelFromDescription(game.Players:GetHumanoidDescriptionFromUserId(8861470783), Enum.HumanoidRigType.R15); m.Parent = workspace</code>
+          <div style="margin-top:5px;">
+            Paste into Roblox Studio <b>Command Bar</b> (replace ID with any User ID), right-click the spawned model &rarr; <b>Export Selection...</b> (`.obj`), zip the `.obj + .mtl + .png` files, and drop here!
+          </div>
+        </div>
+
+        <label class="toggle-row" style="flex-direction:row; align-items:flex-start; gap:8px; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:8px;">
+          <input id="chk-tos-upload" type="checkbox" checked style="margin-top:2px;" />
+          <span style="font-size:11px; color:var(--muted); line-height:1.4;">
+            I confirm I own or have permission to use these 3D meshes/textures for personal VTubing and will not resell third-party Roblox UGC.
+          </span>
+        </label>
+
+        <button id="btn-convert-upload" class="btn btn-primary" disabled>Auto-Rig &amp; Convert Upload to .VRM</button>
+      </div>
+
+      <!-- Live Pipeline Stage Tracker -->
+      <div id="pipeline-box" class="card hidden">
+        <div class="card-title"><span>Auto-Rigging Pipeline</span></div>
+        <div class="pipeline-steps">
+          <div id="pstep-1" class="pipe-step">1. 3D Mesh &amp; Textures</div>
+          <div id="pstep-2" class="pipe-step">2. Alpha Skin Composite</div>
+          <div id="pstep-3" class="pipe-step">3. Blender 19-Bone Rig</div>
+          <div id="pstep-4" class="pipe-step">4. UniVRM 0.115 Export</div>
+        </div>
+      </div>
+
+      <div id="status-box" class="status-msg"></div>
+
+      <!-- Rigging & Shader Settings -->
+      <div class="card">
+        <div class="card-title">
+          <span>VTuber Rig Customization</span>
+          <button id="btn-open-reqs" type="button" class="btn btn-sm">Requirements</button>
+        </div>
+
+        <label>
+          Avatar Title (VRM Metadata)
+          <input id="opt-title" type="text" value="Suspeeek" />
+        </label>
+
+        <div class="grid-2">
+          <label>
+            Shader Style
+            <select id="opt-shader">
+              <option value="mtoon" selected>MToon (Anime)</option>
+              <option value="unlit">Unlit (Flat Crisp)</option>
+              <option value="standard">Standard PBR</option>
+            </select>
+          </label>
+
+          <label>
+            Lip-Sync Style
+            <select id="opt-mouth">
+              <option value="cat" selected>:3 Cat Mouth</option>
+              <option value="standard">Oval Mouth</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="slider-row">
+          <span>Height (m)</span>
+          <input id="opt-height" type="range" min="1.0" max="2.0" step="0.05" value="1.50" />
+          <span id="opt-height-val">1.50</span>
+        </div>
+
+        <label class="toggle-row" style="flex-direction:row;">
+          <span>3D Eye Blink &amp; Lip-Sync Blendshapes</span>
+          <input id="opt-facerig" type="checkbox" checked />
+        </label>
+
+        <label class="toggle-row" style="flex-direction:row;">
+          <span>Cape / Back Spring-Bone Physics</span>
+          <input id="opt-springs" type="checkbox" checked />
+        </label>
+
+        <div class="help-box" style="font-size:10.5px;">
+          Independent open-source creator tool. Not affiliated with, endorsed, or sponsored by Roblox Corporation. Exported <code>.vrm</code> metadata defaults to <code>OnlyAuthor</code> &amp; <code>Commercial: Disallow</code> to protect UGC creators.
+        </div>
+      </div>
+    </aside>
+
+    <!-- CENTER 3D VIEWPORT -->
+    <section class="viewport-wrap">
+      <canvas id="viewport-canvas"></canvas>
+
+      <div class="viewport-hud">
+        <div class="hud-pill">
+          <span class="status-dot" id="vrm-dot"></span>
+          <span id="vrm-status-text">Ready — Load sample or convert any Roblox avatar</span>
+        </div>
+        <div class="hud-pill">
+          <button id="btn-toggle-bones" class="btn btn-sm">Bones: OFF</button>
+          <button id="btn-face-cam" class="btn btn-sm">Zoom Face</button>
+          <button id="btn-reset-cam" class="btn btn-sm">Full Body</button>
+        </div>
+      </div>
+
+      <div class="viewport-bottom">
+        <button class="btn btn-sm active-pill pose-btn" data-pose="apose">VTuber Idle</button>
+        <button class="btn btn-sm pose-btn" data-pose="tpose">T-Pose (Rest)</button>
+        <button class="btn btn-sm pose-btn" data-pose="wave">Wave Hello</button>
+        <button class="btn btn-sm pose-btn" data-pose="bounce">Happy Bounce</button>
+      </div>
+    </section>
+
+    <!-- RIGHT PANEL: Live VTuber Expression Tester & Starter Pack Downloads -->
+    <aside class="sidebar right">
+      <div class="card">
+        <div class="card-title"><span>Export VTuber Package</span></div>
+        <div class="stat-grid">
+          <div class="stat-box">
+            <div class="stat-val" id="stat-bones">—</div>
+            <div class="stat-lbl">Humanoid Bones</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-val" id="stat-morphs">—</div>
+            <div class="stat-lbl">Expressions</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-val" id="stat-springs">—</div>
+            <div class="stat-lbl">Spring Groups</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-val" id="stat-size">—</div>
+            <div class="stat-lbl">VRM Status</div>
+          </div>
+        </div>
+
+        <a id="btn-download-main" class="btn btn-success hidden" download="avatar.vrm" style="width:100%;">
+          Download .VRM Model (VNyan / VSeeFace)
+        </a>
+        <a id="btn-download-pack" class="btn btn-cyan hidden" download="VTuber-Pack.zip" style="width:100%;">
+          Download Full VTuber + OBS Pack (.ZIP)
+        </a>
+
+        <div class="help-box">
+          <b>UniVRM-0.115 Normalized (`.vrm` 0.0)</b> — Ready for <b>VNyan</b>, <b>VSeeFace</b>, <b>Warudo</b>, <b>Animaze</b>, and our native <b>OBS Studio Plugin</b>.
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>Live Mic &amp; Idle Test</span></div>
+        <div class="grid-2">
+          <button id="btn-autoblink" class="btn btn-sm active-pill">Auto-Blink: ON</button>
+          <button id="btn-mic-lipsync" class="btn btn-sm">Browser Mic: OFF</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Expressions &amp; Visemes</span>
+          <button id="btn-reset-expr" class="btn btn-sm">Reset</button>
+        </div>
+        <div id="expr-sliders" style="display:flex; flex-direction:column; gap:7px;"></div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- ======================================================================= -->
+  <!-- VIEW 2: FULL AVATAR, INPUT & SYSTEM REQUIREMENTS                        -->
+  <!-- ======================================================================= -->
+  <section id="view-requirements" class="view-page docs-page hidden">
+    <div class="docs-container">
+      <div class="hero-banner">
+        <div>
+          <h1>Complete Roblox Avatar &amp; System Requirements</h1>
+          <p>Everything anyone needs to convert a Roblox character into a broadcast-ready 3D VTuber (<code>.vrm</code> 0.0) with clean T-pose skeleton normalization, non-clipping arm/shoulder pivots, single-layer facial blendshapes, and 60 FPS OBS lip-sync.</p>
+        </div>
+        <button class="btn btn-primary go-studio-btn">Open Converter Studio &rarr;</button>
+      </div>
+
+      <!-- 1. Roblox Avatar Compatibility Matrix -->
+      <div class="doc-card">
+        <h2>
+          <span>1. Roblox Avatar Requirements &amp; Feature Compatibility</span>
+          <span class="pill-tag pill-ok">R15 &amp; R6 Supported</span>
+        </h2>
+        <table class="spec-table">
+          <thead>
+            <tr>
+              <th>Avatar Component</th>
+              <th>Support Level</th>
+              <th>How RBLX2VRM Processes It</th>
+              <th>Best-Practice Recommendation</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><b>R15 Avatars</b></td>
+              <td><span class="pill-tag pill-ok">Optimal</span></td>
+              <td>Maps all 15 body parts + shoulders/neck into a 19-bone UniVRM humanoid rig, rotates relaxed arms into an exact T-pose around centered shoulder-cap pivots, and freezes all rest rotations to identity.</td>
+              <td><b>Recommended</b> for full elbow, wrist, knee, and hip tracking in VNyan, VSeeFace, and Warudo.</td>
+            </tr>
+            <tr>
+              <td><b>R6 Blocky Avatars</b></td>
+              <td><span class="pill-tag pill-ok">Supported</span></td>
+              <td>Automatically segments blocky limbs into upper/lower arm &amp; leg vertex groups so arms wave and bend smoothly without detaching.</td>
+              <td>Works out of the box; switch to R15 on Roblox first if you want native multi-part joints.</td>
+            </tr>
+            <tr>
+              <td><b>3D Dynamic Heads</b><br/><span style="color:var(--muted); font-size:11.5px;">(e.g. Evil Smirk, Anime Heads)</span></td>
+              <td><span class="pill-tag pill-ok">Optimal</span></td>
+              <td>Detects detached 3D eye, brow, and mouth stroke islands over a smooth skin-only <code>BVHTree</code> and builds 12 flush, non-layered VRM morphs (<code>Blink</code>, <code>A/I/U/E/O</code>, <code>Joy</code>, <code>Fun :3</code>, <code>Angry</code>, <code>Sorrow</code>).</td>
+              <td><b>Best visual result</b> — zero floating sticker layers and crisp <code>:3</code> or oval mouth transitions.</td>
+            </tr>
+            <tr>
+              <td><b>Classic 2D Decal Faces</b></td>
+              <td><span class="pill-tag pill-info">Supported</span></td>
+              <td>Composites transparent <code>rbx_alphamode overlay</code> face PNGs onto your exact Roblox skin <code>Kd</code> color and adds a flush unlit-ink mouth loop deformer for lip-sync.</td>
+              <td>Works automatically; choose <code>:3 Cat Mouth</code> or <code>Oval Mouth</code> in Rig Customization.</td>
+            </tr>
+            <tr>
+              <td><b>Capes, Wings &amp; Back Items</b></td>
+              <td><span class="pill-tag pill-ok">Spring Physics</span></td>
+              <td>Automatically builds a multi-bone <code>cape_0..N</code> chain weighted top-to-bottom and writes VRM <code>secondaryAnimation</code> spring-bone physics.</td>
+              <td>Keep <b>Cape / Back Spring-Bone Physics</b> enabled so capes sway naturally when your avatar moves.</td>
+            </tr>
+            <tr>
+              <td><b>Shoulder Plushies &amp; Pets</b></td>
+              <td><span class="pill-tag pill-ok">Anti-Clip Protected</span></td>
+              <td>Binds shoulder accessories upright to <code>leftShoulder</code> / <code>rightShoulder</code> with an automatic <code>+2.0 cm</code> vertical clearance lift so lowered A-pose arms never clip through them.</td>
+              <td>No manual adjustment needed.</td>
+            </tr>
+            <tr>
+              <td><b>Transparent Glasses / Visors</b></td>
+              <td><span class="pill-tag pill-ok">Alpha Blend</span></td>
+              <td>Preserves <code>BLEND</code> alpha transparency on glass/visor materials while locking body/skin materials to <code>OPAQUE</code> so faces never turn invisible.</td>
+              <td>Fully automatic.</td>
+            </tr>
+            <tr>
+              <td><b>3D Layered Clothing</b><br/><span style="color:var(--muted); font-size:11.5px;">(Jackets, Skirts, Puffers)</span></td>
+              <td><span class="pill-tag pill-warn">Static Cage Bake</span></td>
+              <td>Roblox exports the deformed outer clothing mesh as static geometry, which RBLX2VRM skins to the underlying torso/limb bones.</td>
+              <td>Classic 2D shirts/pants or fitted layered jackets deform cleanest; remove ultra-bulky floor-length ballgowns to avoid leg overlap.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- 2. Input & API Key Requirements + End-User Hardware Specs -->
+      <div class="docs-grid-2">
+        <div class="doc-card">
+          <h2>
+            <span>2. Avatar Fetch &amp; Input Requirements</span>
+            <span class="pill-tag pill-info">3 Ways to Convert</span>
+          </h2>
+          <ul>
+            <li><b>Public Hosted Mode (0 Keys Required for Visitors):</b> When the website operator sets <code>ROBLOX_OPEN_CLOUD_API_KEY</code> on the server, any visitor simply enters their public Roblox Username or User ID and clicks Convert.</li>
+            <li><b>Personal Open Cloud API Key (Free Roblox Account):</b> Roblox's <code>thumbnails.roblox.com/v1/users/avatar-3d</code> endpoint requires an <code>x-api-key</code> header. Any free Roblox account can generate one at <code>create.roblox.com/dashboard/credentials</code>. Keys are used transiently in memory and never stored on the server.</li>
+            <li><b>Zero-Key 3D File Upload (Offline / Studio Export):</b> Upload a <code>.zip</code> containing <code>.obj + .mtl + .png</code> textures (exported from Roblox Studio via <i>Right-Click Character &rarr; Export Selection</i>) or any <code>.glb / .gltf / .fbx</code> up to <b>64 MB</b>.</li>
+            <li><b>Account Visibility:</b> The target Roblox user ID must exist (banned/terminated user IDs cannot be fetched via Username Lookup, though Studio `.obj` uploads still work).</li>
+          </ul>
+        </div>
+
+        <div class="doc-card">
+          <h2>
+            <span>3. Streamer / User PC Requirements</span>
+            <span class="pill-tag pill-ok">Lightweight 60 FPS</span>
+          </h2>
+          <table class="spec-table">
+            <thead>
+              <tr>
+                <th>Requirement</th>
+                <th>Minimum</th>
+                <th>Recommended for Streaming</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><b>OS</b></td>
+                <td>Windows 10 (64-bit) / macOS 12+</td>
+                <td>Windows 10 / 11 (64-bit)</td>
+              </tr>
+              <tr>
+                <td><b>GPU</b></td>
+                <td>Any WebGL 2.0 / DX11 GPU</td>
+                <td>GTX 1050 Ti / RX 570 / Apple M1 or newer</td>
+              </tr>
+              <tr>
+                <td><b>RAM</b></td>
+                <td>8 GB RAM</td>
+                <td>16 GB RAM (when gaming + OBS + VTuber)</td>
+              </tr>
+              <tr>
+                <td><b>Tracking Gear</b></td>
+                <td><b>Microphone only</b> (built-in lip-sync + auto-blink + expression hotkeys)</td>
+                <td>720p+ Webcam (VNyan / VSeeFace) or iPhone FaceID (VMC / iFacialMocap) + Mic</td>
+              </tr>
+              <tr>
+                <td><b>OBS Studio</b></td>
+                <td>OBS Studio 28.0+ (64-bit) with Browser Source</td>
+                <td>OBS Studio 30/31+ (64-bit) with LuaJIT scripting enabled</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================================= -->
+  <!-- VIEW 3: VTUBER SOFTWARE GUIDE & PUBLIC WEB DEPLOYMENT                   -->
+  <!-- ======================================================================= -->
+  <section id="view-launch" class="view-page docs-page hidden">
+    <div class="docs-container">
+      <div class="hero-banner">
+        <div>
+          <h1>VTuber Software Matrix &amp; Production Web Deployment</h1>
+          <p>Where to load your exported <code>.vrm</code> model for face/voice tracking, and full server requirements to deploy RBLX2VRM Studio publicly on the web for anyone to use.</p>
+        </div>
+        <button class="btn btn-primary go-studio-btn">Convert an Avatar Now &rarr;</button>
+      </div>
+
+      <!-- VTuber Software Matrix -->
+      <div class="doc-card">
+        <h2>
+          <span>1. Supported VTuber &amp; Streaming Applications</span>
+          <span class="pill-tag pill-ok">UniVRM-0.115 (.vrm 0.0)</span>
+        </h2>
+        <table class="spec-table">
+          <thead>
+            <tr>
+              <th>Application</th>
+              <th>Compatibility</th>
+              <th>Tracking Inputs</th>
+              <th>How to Load Your Model</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><b>Built-In OBS Plugin</b><br/><span style="color:var(--muted); font-size:11.5px;">(Included in .ZIP Pack)</span></td>
+              <td><span class="pill-tag pill-ok">Native 60 FPS</span></td>
+              <td>OBS Mic Auto-Follow Lip-Sync + <code>Alt+1..Alt+0</code> Global Game Keybinds + Auto-Blink</td>
+              <td>In OBS: <b>Tools &rarr; Scripts &rarr; +</b> &rarr; select <code>rblx2vrm_obs_plugin.lua</code>. Add dock at <code>http://127.0.0.1:8765/dock</code>.</td>
+            </tr>
+            <tr>
+              <td><b>VNyan</b> (Free)</td>
+              <td><span class="pill-tag pill-ok">100% Verified</span></td>
+              <td>Webcam (MediaPipe), iPhone ARKit, Leap Motion, Mic Lip-Sync, Twitch Redeems</td>
+              <td><b>Avatar &rarr; Load Avatar</b> &rarr; pick your downloaded <code>.vrm</code>. Normalized zero-rotation bones load cleanly in UniVRM.</td>
+            </tr>
+            <tr>
+              <td><b>VSeeFace</b> (Free)</td>
+              <td><span class="pill-tag pill-ok">100% Verified</span></td>
+              <td>Webcam head/eye/blink tracking + Microphone vowel lip-sync (<code>A/I/U/E/O</code>)</td>
+              <td>Click <b>Add Avatar</b> &rarr; select your <code>.vrm</code> &rarr; pick Camera &amp; Microphone &rarr; <b>Start</b>.</td>
+            </tr>
+            <tr>
+              <td><b>Warudo</b> (Free on Steam)</td>
+              <td><span class="pill-tag pill-ok">100% Verified</span></td>
+              <td>Webcam, iPhone ARKit, VR trackers, prop/desk overlays</td>
+              <td>Place your <code>.vrm</code> inside Warudo's <code>StreamingAssets/Characters</code> folder and select it under Character Asset.</td>
+            </tr>
+            <tr>
+              <td><b>VMagicMirror / Animaze / Luppet</b></td>
+              <td><span class="pill-tag pill-ok">Compatible</span></td>
+              <td>Keyboard/mouse hand tracking, webcam, mic lip-sync</td>
+              <td>Load directly via local <code>.vrm</code> file import.</td>
+            </tr>
+            <tr>
+              <td><b>VTube Studio (VTS)</b></td>
+              <td><span class="pill-tag pill-no">2D Live2D Only</span></td>
+              <td>Requires <code>.vts</code> / <code>.moc3</code> 2D layered art</td>
+              <td>VTube Studio does <b>not</b> load 3D <code>.vrm</code> models. Use <b>VNyan</b>, <b>VSeeFace</b>, <b>Warudo</b>, or our <b>OBS Plugin</b> instead!</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Production Web Server Requirements & Docker Launch -->
+      <div class="docs-grid-2">
+        <div class="doc-card">
+          <h2>
+            <span>2. Public Web Server Hosting Requirements</span>
+            <span class="pill-tag pill-info">Production Specs</span>
+          </h2>
+          <p>Because RBLX2VRM runs real headless <b>Blender 4.2+ / 5.1</b> mesh geometry rigging, BVH surface snapping, and binary glTF/UniVRM compilation per request, deploy on a container or VPS (not serverless 128 MB edge functions):</p>
+          <table class="spec-table">
+            <tbody>
+              <tr>
+                <td><b>CPU &amp; RAM</b></td>
+                <td><b>2–4+ vCPU</b> and <b>4 GB+ RAM</b> (each concurrent headless Blender rig uses ~450–700 MB RAM for ~4–8 seconds).</td>
+              </tr>
+              <tr>
+                <td><b>Runtime Stack</b></td>
+                <td>Linux (Ubuntu 22.04/24.04) or Windows Server • <b>Python 3.9–3.12</b> • <b>Blender 4.2+ or 5.1</b> (headless CLI, no GPU required on server!).</td>
+              </tr>
+              <tr>
+                <td><b>Disk &amp; Auto-Cleanup</b></td>
+                <td>10 GB SSD. Built-in TTL janitor automatically purges temporary job folders older than <code>JOB_TTL_HOURS=6</code>.</td>
+              </tr>
+              <tr>
+                <td><b>Concurrency &amp; Limits</b></td>
+                <td>Controlled via <code>MAX_CONCURRENT_JOBS=2</code> semaphore and <code>MAX_UPLOAD_MB=64</code> upload guard.</td>
+              </tr>
+              <tr>
+                <td><b>Reverse Proxy</b></td>
+                <td>Enable HTTPS + WebSocket upgrade headers (<code>Upgrade: websocket</code>) for <code>/ws/obs</code> and set <code>client_max_body_size 64M;</code> in Nginx/Caddy.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="doc-card">
+          <h2>
+            <span>3. 1-Command Cloud / Docker Launch</span>
+            <span class="pill-tag pill-ok">Docker Ready</span>
+          </h2>
+          <p>The project includes a production <code>Dockerfile</code>, <code>docker-compose.yml</code>, and <code>.env.example</code>. Set a single server-side Open Cloud key so visitors convert with <b>just a username</b>:</p>
+          <div class="code-block"># 1. Configure .env for public 1-click username conversions
+ROBLOX_OPEN_CLOUD_API_KEY=your_roblox_open_cloud_key
+MAX_CONCURRENT_JOBS=2
+MAX_UPLOAD_MB=64
+JOB_TTL_HOURS=6
+
+# 2. Build &amp; launch with Docker Compose (Render / Railway / Fly.io / VPS)
+docker compose up --build -d
+
+# Or run directly on Windows / Linux with Blender installed:
+pip install -r requirements.txt
+python -m uvicorn app.server:app --host 0.0.0.0 --port 8765</div>
+          <p style="margin:0;">Health &amp; readiness probe endpoint: <code>GET /api/health</code> (verifies headless Blender binary, sample availability, and worker limits).</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <script type="module" src="/static/viewer.js?v=2.0.4"></script>
+</body>
+</html>
