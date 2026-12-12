@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RBLX2VRM Studio — Turn Any Roblox Avatar Into a 3D VTuber (.VRM)</title>
-  <link rel="stylesheet" href="/static/styles.css?v=2.0.5" />
+  <link rel="stylesheet" href="/static/styles.css?v=2.1.0" />
   <script type="importmap">
     {
       "imports": {
@@ -267,6 +267,68 @@
 
         <div class="help-box">
           <b>UniVRM-0.115 Normalized (`.vrm` 0.0)</b> — Ready for <b>VNyan</b>, <b>VSeeFace</b>, <b>Warudo</b>, <b>Animaze</b>, and our native <b>OBS Studio Plugin</b>.
+        </div>
+      </div>
+
+      <!-- WEBCAM FULL-BODY MOTION TRACKING PANEL -->
+      <div class="card">
+        <div class="card-title">
+          <span>Motion Tracking (Webcam)</span>
+          <span id="webcam-status-lbl" class="pill-tag pill-info">Idle</span>
+        </div>
+
+        <button id="btn-webcam-toggle" class="btn btn-primary" type="button" style="width:100%;">
+          Enable Webcam Tracking
+        </button>
+
+        <label>
+          Camera Device
+          <select id="sel-webcam-device">
+            <option value="">Default Webcam</option>
+          </select>
+        </label>
+
+        <label>
+          Tracking Mode
+          <select id="sel-tracking-mode">
+            <option value="full" selected>Full Body (Head + Arms + Legs)</option>
+            <option value="upper">Upper Body Only (Seated / Desk)</option>
+          </select>
+        </label>
+
+        <div class="slider-row">
+          <span>Smoothing</span>
+          <input id="rng-smoothing" type="range" min="0.0" max="1.0" step="0.05" value="0.45" />
+          <span id="lbl-smoothing">Med</span>
+        </div>
+
+        <label class="toggle-row" style="flex-direction:row;">
+          <span>Lock Hips in Place</span>
+          <input id="chk-lock-hips" type="checkbox" checked />
+        </label>
+
+        <label class="toggle-row" style="flex-direction:row;">
+          <span>Mirror Camera (Selfie View)</span>
+          <input id="chk-webcam-mirror" type="checkbox" checked />
+        </label>
+
+        <label class="toggle-row" style="flex-direction:row;">
+          <span>Face Blink &amp; Mouth Tracking</span>
+          <input id="chk-track-face" type="checkbox" checked />
+        </label>
+
+        <label id="row-sync-obs" class="toggle-row" style="flex-direction:row;">
+          <span>Forward Mocap to OBS (/obs)</span>
+          <input id="chk-sync-obs" type="checkbox" checked />
+        </label>
+
+        <div class="grid-2">
+          <button id="btn-calibrate-pose" class="btn btn-sm" type="button">Calibrate Pose (3s)</button>
+          <button id="btn-debug-skeleton" class="btn btn-sm" type="button">Debug Cam: OFF</button>
+        </div>
+
+        <div id="tracking-debug-wrap" class="debug-cam-wrap hidden">
+          <canvas id="tracking-debug-canvas" width="280" height="210"></canvas>
         </div>
       </div>
 
@@ -557,6 +619,6 @@ python -m uvicorn app.server:app --host 0.0.0.0 --port 8765</div>
     </div>
   </section>
 
-  <script type="module" src="/static/viewer.js?v=2.0.5"></script>
+  <script type="module" src="/static/viewer.js?v=2.1.0"></script>
 </body>
 </html>

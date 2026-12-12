@@ -1,6 +1,6 @@
-# RBLX2VRM Studio v2.0 — Launch-Ready Roblox Avatar to 3D VTuber (`.VRM`) Web Platform
+# RBLX2VRM Studio v2.1 — Launch-Ready Roblox Avatar to 3D VTuber (`.VRM`) Web Platform
 
-Turn **anyone's Roblox avatar** (`R15` or `R6`, `3D Dynamic Heads` or `Classic 2D Faces`) into a broadcast-ready, UniVRM-normalized **3D VTuber model (`.vrm` 0.0)** — complete with live WebGL preview, 12 facial expressions & `:3` / vowel lip-sync blendshapes, secondary spring-bone cape physics, a downloadable `.ZIP` VTuber Starter Pack, and a native **OBS Studio VTuber Plugin & Global Keybind Deck**.
+Turn **anyone's Roblox avatar** (`R15` or `R6`, `3D Dynamic Heads` or `Classic 2D Faces`) into a broadcast-ready, UniVRM-normalized **3D VTuber model (`.vrm` 0.0)** — complete with **built-in single-webcam Full-Body & Mitt-Hand Motion Tracking**, live WebGL preview, 12 facial expressions & `:3` / vowel lip-sync blendshapes, secondary spring-bone cape physics, a downloadable `.ZIP` VTuber Starter Pack, and a native **OBS Studio VTuber Plugin & Global Keybind Deck**.
 
 ---
 
@@ -16,6 +16,8 @@ Turn **anyone's Roblox avatar** (`R15` or `R6`, `3D Dynamic Heads` or `Classic 2
   - Automatic `rbx_alphamode overlay` face/skin compositing over `Kd` skin colors while preserving `BLEND` transparency on glasses/visors.
   - Non-layered single-surface 3D eye blink, brow, and `:3` / oval lip-sync deformers (`Blink`, `Blink_L`, `Blink_R`, `A`, `I`, `U`, `E`, `O`, `Joy`, `Fun`, `Angry`, `Sorrow`).
   - Automatic `cape_0..N` spring-bone physics chains for capes, wings, and back accessories.
+- **Built-In Single-Webcam Full-Body Motion Capture (`static/tracking/`)**:
+  - Real-time async `@mediapipe/tasks-vision` (`PoseLandmarker` + `HandLandmarker` + `FaceLandmarker`) driving all 19 VRM humanoid bones, 3-DOF blocky mitt-hand palm/wrist orientation (plus dynamic finger curl when finger bones exist), ARKit-to-VRM facial blink & vowel blendshapes, One-Euro Quaternion `slerp` smoothing, 3-second neutral pose calibration, seated/desk leg-occlusion fallback, and ~30 Hz live `/ws/obs` forwarding into OBS Studio.
 - **Full VTuber + OBS Starter Pack (`.ZIP`)**: One-click bundle with `<Username>.vrm`, `OBS_Plugin/rblx2vrm_obs_plugin.lua`, and `QUICKSTART_AND_REQUIREMENTS.md`.
 - **Production Safeguards**: Worker concurrency semaphore (`MAX_CONCURRENT_JOBS`), upload byte cap (`MAX_UPLOAD_MB`), and automatic TTL job cleanup (`JOB_TTL_HOURS`).
 
@@ -37,7 +39,8 @@ Turn **anyone's Roblox avatar** (`R15` or `R6`, `3D Dynamic Heads` or `Classic 2
 ### B. Supported VTuber & Streaming Software
 | Software | Format | Supported? | Notes |
 | :--- | :--- | :--- | :--- |
-| **Built-in OBS Studio Plugin** | `.vrm` via `/obs` | **Yes (60 FPS)** | Includes OBS Mic auto-follow lip-sync, `Alt+1..Alt+0` global hotkeys, and `/dock` keybind recorder. |
+| **Built-in OBS Studio Plugin** | `.vrm` via `/obs` | **Yes (60 FPS)** | Includes Webcam Full-Body Mocap relay, OBS Mic auto-follow lip-sync, `Alt+1..Alt+0` global hotkeys, and `/dock` keybind recorder. |
+| **XR Animator** (Free, Open-Source) | `.vrm` 0.0 | **Yes (Full-Body)** | Dedicated single-webcam full-body + hand + leg mocap & VMC sender. |
 | **VNyan** (Free) | `.vrm` 0.0 | **Yes (Verified)** | `Avatar -> Load Avatar` (webcam, iPhone ARKit, Leap Motion, mic lip-sync). |
 | **VSeeFace** (Free) | `.vrm` 0.0 | **Yes (Verified)** | `Add Avatar` -> select `.vrm` -> select Camera & Mic -> `Start`. |
 | **Warudo** (Free on Steam) | `.vrm` 0.0 | **Yes (Verified)** | Copy `.vrm` into `StreamingAssets/Characters`. |

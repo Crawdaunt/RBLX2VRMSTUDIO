@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+import { VisionRunner } from '/static/tracking/vision_runner.js?v=2.1.0';
+import { VRMFullBodyRetargeter } from '/static/tracking/vrm_retargeter.js?v=2.1.0';
 
 // --- DOM refs ---
 const canvas = document.getElementById('viewport-canvas');
@@ -19,6 +21,46 @@ const statSize = document.getElementById('stat-size');
 
 let serverHasApiKey = false;
 let isPublicWebMode = false;
+
+// --- Modular Webcam Full-Body Tracking State ---
+const visionRunner = new VisionRunner();
+const retargeter = new VRMFullBodyRetargeter();
+window.__visionRunner = visionRunner;
+window.__retargeter = retargeter;
+
+let webcamActive = false;
+let obsMocapWs = null;
+let lastObsMocapSend = 0;
+
+function ensureObsMocapSocket() {
+  if (isPublicWebMode) return null;
+  if (obsMocapWs && (obsMocapWs.readyState === WebSocket.OPEN || obsMocapWs.readyState === WebSocket.CONNECTING)) {
+    return obsMocapWs;
+  }
+  try {
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    obsMocapWs = new WebSocket(`${proto}//${window.location.host}/ws/obs`);
+    obsMocapWs.addEventListener('close', () => { obsMocapWs = null; });
+    obsMocapWs.addEventListener('error', () => {
+      try { obsMocapWs.close(); } catch (_) {}
+      obsMocapWs = null;
+    });
+  } catch (_) {
+    obsMocapWs = null;
+  }
+  return obsMocapWs;
+}
+
+function sendObsMocapFrame(payload) {
+  const syncChk = document.getElementById('chk-sync-obs');
+  if (isPublicWebMode || (syncChk && !syncChk.checked)) return;
+  const sock = ensureObsMocapSocket();
+  if (sock && sock.readyState === WebSocket.OPEN) {
+    try {
+      sock.send(JSON.stringify(payload));
+    } catch (_) {}
+  }
+}
 
 // --- Top-Level View Navigation ---
 function switchMainView(viewName) {
@@ -255,6 +297,7 @@ async function loadVRM(url, filename = 'avatar.vrm', report = null, packUrl = nu
         VRMUtils.rotateVRM0(vrm);
         currentVrm = vrm;
         window.__vrm = vrm;
+        retargeter.inspectVrm(vrm);
         scene.add(vrm.scene);
 
         vrm.scene.traverse((obj) => {
@@ -347,58 +390,76 @@ function animate() {
       restHipsY = hipsNode.position.y;
     }
 
-    const boneTargets = {};
-    let hipsHop = 0.0;
+    const useMocapPose = webcamActive && retargeter.active;
 
-    if (currentPose === 'apose') {
-      const breathe = Math.sin(t * 2.0) * 0.022;
-      const sway = Math.sin(t * 1.1) * 0.028;
-      setTargetBone(boneTargets, 'rightUpperArm', 0, 0.16, -1.00 - breathe);
-      setTargetBone(boneTargets, 'leftUpperArm', 0, -0.16, 1.00 + breathe);
-      setTargetBone(boneTargets, 'rightLowerArm', 0, 0.20, 0.08);
-      setTargetBone(boneTargets, 'leftLowerArm', 0, -0.20, -0.08);
-      setTargetBone(boneTargets, 'spine', 0, sway * 0.45, sway * 0.2);
-      setTargetBone(boneTargets, 'head', Math.sin(t * 1.4) * 0.03, sway * 0.8, Math.sin(t * 0.9) * 0.025);
-    } else if (currentPose === 'wave') {
-      const wave = Math.sin(t * 5.6) * 0.20;
-      setTargetBone(boneTargets, 'rightUpperArm', 0, 0.16, -1.00);
-      setTargetBone(boneTargets, 'rightLowerArm', 0, 0.20, 0.08);
-      setTargetBone(boneTargets, 'leftUpperArm', 0, -0.22, 0.18);
-      setTargetBone(boneTargets, 'leftLowerArm', 0, -0.14, -1.22 + wave);
-      setTargetBone(boneTargets, 'spine', 0, -0.03, -0.02);
-      setTargetBone(boneTargets, 'head', 0.03, 0.08, 0.04);
-    } else if (currentPose === 'bounce') {
-      const b = Math.abs(Math.sin(t * 4.2));
-      const side = Math.sin(t * 2.1);
-      hipsHop = b * 0.022;
-      setTargetBone(boneTargets, 'hips', 0, side * 0.07, side * 0.025);
-      setTargetBone(boneTargets, 'spine', 0, side * 0.04, 0);
-      setTargetBone(boneTargets, 'rightUpperArm', 0, 0.24, -0.82 + b * 0.12);
-      setTargetBone(boneTargets, 'leftUpperArm', 0, -0.24, 0.82 - b * 0.12);
-      setTargetBone(boneTargets, 'rightLowerArm', 0, 0.42, 0.46 + b * 0.08);
-      setTargetBone(boneTargets, 'leftLowerArm', 0, -0.42, -0.46 - b * 0.08);
-      setTargetBone(boneTargets, 'head', 0.04 * b, side * 0.08, side * 0.04);
-    }
+    if (useMocapPose) {
+      retargeter.applyToVrm(currentVrm, restHipsY, dt);
+      // Keep smoothedBones synced so disabling webcam blends seamlessly back into preset poses
+      for (const bname of Object.keys(currentVrm.humanoid.humanBones)) {
+        const node = currentVrm.humanoid.getNormalizedBoneNode(bname);
+        if (node) {
+          smoothedBones[bname] = [node.rotation.x, node.rotation.y, node.rotation.z];
+        }
+      }
+    } else {
+      const boneTargets = {};
+      let hipsHop = 0.0;
 
-    const poseAlpha = 1.0 - Math.exp(-dt * 14.0);
-    for (const bname of Object.keys(currentVrm.humanoid.humanBones)) {
-      const node = currentVrm.humanoid.getNormalizedBoneNode(bname);
-      if (!node) continue;
-      const tgt = boneTargets[bname] || [0, 0, 0];
-      const cur = smoothedBones[bname] || [0, 0, 0];
-      cur[0] += (tgt[0] - cur[0]) * poseAlpha;
-      cur[1] += (tgt[1] - cur[1]) * poseAlpha;
-      cur[2] += (tgt[2] - cur[2]) * poseAlpha;
-      smoothedBones[bname] = cur;
-      node.rotation.set(cur[0], cur[1], cur[2]);
-    }
-    if (hipsNode && restHipsY !== null) {
-      hipsNode.position.y += (restHipsY + hipsHop - hipsNode.position.y) * poseAlpha;
+      if (currentPose === 'apose') {
+        const breathe = Math.sin(t * 2.0) * 0.022;
+        const sway = Math.sin(t * 1.1) * 0.028;
+        setTargetBone(boneTargets, 'rightUpperArm', 0, 0.16, -1.00 - breathe);
+        setTargetBone(boneTargets, 'leftUpperArm', 0, -0.16, 1.00 + breathe);
+        setTargetBone(boneTargets, 'rightLowerArm', 0, 0.20, 0.08);
+        setTargetBone(boneTargets, 'leftLowerArm', 0, -0.20, -0.08);
+        setTargetBone(boneTargets, 'spine', 0, sway * 0.45, sway * 0.2);
+        setTargetBone(boneTargets, 'head', Math.sin(t * 1.4) * 0.03, sway * 0.8, Math.sin(t * 0.9) * 0.025);
+      } else if (currentPose === 'wave') {
+        const wave = Math.sin(t * 5.6) * 0.20;
+        setTargetBone(boneTargets, 'rightUpperArm', 0, 0.16, -1.00);
+        setTargetBone(boneTargets, 'rightLowerArm', 0, 0.20, 0.08);
+        setTargetBone(boneTargets, 'leftUpperArm', 0, -0.22, 0.18);
+        setTargetBone(boneTargets, 'leftLowerArm', 0, -0.14, -1.22 + wave);
+        setTargetBone(boneTargets, 'spine', 0, -0.03, -0.02);
+        setTargetBone(boneTargets, 'head', 0.03, 0.08, 0.04);
+      } else if (currentPose === 'bounce') {
+        const b = Math.abs(Math.sin(t * 4.2));
+        const side = Math.sin(t * 2.1);
+        hipsHop = b * 0.022;
+        setTargetBone(boneTargets, 'hips', 0, side * 0.07, side * 0.025);
+        setTargetBone(boneTargets, 'spine', 0, side * 0.04, 0);
+        setTargetBone(boneTargets, 'rightUpperArm', 0, 0.24, -0.82 + b * 0.12);
+        setTargetBone(boneTargets, 'leftUpperArm', 0, -0.24, 0.82 - b * 0.12);
+        setTargetBone(boneTargets, 'rightLowerArm', 0, 0.42, 0.46 + b * 0.08);
+        setTargetBone(boneTargets, 'leftLowerArm', 0, -0.42, -0.46 - b * 0.08);
+        setTargetBone(boneTargets, 'head', 0.04 * b, side * 0.08, side * 0.04);
+      }
+
+      const poseAlpha = 1.0 - Math.exp(-dt * 14.0);
+      for (const bname of Object.keys(currentVrm.humanoid.humanBones)) {
+        const node = currentVrm.humanoid.getNormalizedBoneNode(bname);
+        if (!node) continue;
+        const tgt = boneTargets[bname] || [0, 0, 0];
+        const cur = smoothedBones[bname] || [0, 0, 0];
+        cur[0] += (tgt[0] - cur[0]) * poseAlpha;
+        cur[1] += (tgt[1] - cur[1]) * poseAlpha;
+        cur[2] += (tgt[2] - cur[2]) * poseAlpha;
+        smoothedBones[bname] = cur;
+        node.rotation.set(cur[0], cur[1], cur[2]);
+      }
+      if (hipsNode && restHipsY !== null) {
+        hipsNode.position.x += (0 - hipsNode.position.x) * poseAlpha;
+        hipsNode.position.y += (restHipsY + hipsHop - hipsNode.position.y) * poseAlpha;
+        hipsNode.position.z += (0 - hipsNode.position.z) * poseAlpha;
+      }
     }
 
     if (currentVrm.expressionManager) {
+      const mocapExpr = (useMocapPose && retargeter.trackFace) ? retargeter.solvedExpressions : {};
+      const mocapDrivingEyes = useMocapPose && retargeter.trackFace;
+
       let blinkVal = manualExpr.blink;
-      if (autoBlink && blinkVal < 0.05) {
+      if (autoBlink && !mocapDrivingEyes && blinkVal < 0.05) {
         const cycle = t % 3.6;
         if (cycle > 3.42) {
           const p = (cycle - 3.42) / 0.18;
@@ -445,7 +506,11 @@ function animate() {
 
       const easeAlpha = 1.0 - Math.exp(-dt * 18.0);
       for (const item of EXPR_LIST) {
-        let targetV = Math.max(manualExpr[item.key], demoTargets[item.key] || 0);
+        let targetV = Math.max(
+          manualExpr[item.key],
+          demoTargets[item.key] || 0,
+          mocapExpr[item.key] || 0
+        );
         if (item.key === 'blink') targetV = Math.max(targetV, blinkVal);
         if (item.key === 'aa') targetV = Math.max(targetV, micA);
         if (item.key === 'oh') targetV = Math.max(targetV, micO);
@@ -486,13 +551,206 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
   });
 });
 
-// Pose buttons
+// Pose buttons (clicking a pose preset while webcam tracking is active smoothly returns to preset mode)
 document.querySelectorAll('.pose-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
+    if (webcamActive) {
+      stopWebcamTracking();
+    }
     document.querySelectorAll('.pose-btn').forEach((b) => b.classList.remove('active-pill'));
     btn.classList.add('active-pill');
     currentPose = btn.dataset.pose;
   });
+});
+
+// --- Webcam Full-Body Motion Tracking UI Wiring ---
+const btnWebcamToggle = document.getElementById('btn-webcam-toggle');
+const webcamStatusLbl = document.getElementById('webcam-status-lbl');
+const selWebcamDevice = document.getElementById('sel-webcam-device');
+const selTrackingMode = document.getElementById('sel-tracking-mode');
+const rngSmoothing = document.getElementById('rng-smoothing');
+const lblSmoothing = document.getElementById('lbl-smoothing');
+const chkLockHips = document.getElementById('chk-lock-hips');
+const chkWebcamMirror = document.getElementById('chk-webcam-mirror');
+const chkTrackFace = document.getElementById('chk-track-face');
+const btnCalibratePose = document.getElementById('btn-calibrate-pose');
+const btnDebugSkeleton = document.getElementById('btn-debug-skeleton');
+const debugWrap = document.getElementById('tracking-debug-wrap');
+const debugCanvas = document.getElementById('tracking-debug-canvas');
+
+let showDebugCam = false;
+visionRunner.setDebugCanvas(debugCanvas, false);
+
+async function populateWebcamDevices() {
+  if (!selWebcamDevice) return;
+  const prev = selWebcamDevice.value;
+  const cams = await VisionRunner.listCameras();
+  selWebcamDevice.innerHTML = '<option value="">Default Webcam</option>';
+  for (const c of cams) {
+    if (!c.deviceId) continue;
+    const opt = document.createElement('option');
+    opt.value = c.deviceId;
+    opt.textContent = c.label;
+    selWebcamDevice.appendChild(opt);
+  }
+  if (prev && Array.from(selWebcamDevice.options).some((o) => o.value === prev)) {
+    selWebcamDevice.value = prev;
+  }
+}
+populateWebcamDevices();
+
+function setWebcamBadge(text, kind = 'info') {
+  if (!webcamStatusLbl) return;
+  webcamStatusLbl.textContent = text;
+  webcamStatusLbl.className = `pill-tag pill-${kind}`;
+}
+
+function stopWebcamTracking() {
+  webcamActive = false;
+  retargeter.active = false;
+  retargeter.calibrator.cancelCountdown();
+  visionRunner.stop();
+  sendObsMocapFrame({ type: 'mocap', active: false });
+  if (btnWebcamToggle) {
+    btnWebcamToggle.textContent = 'Enable Webcam Tracking';
+    btnWebcamToggle.classList.add('btn-primary');
+    btnWebcamToggle.classList.remove('active-pill');
+  }
+  if (btnCalibratePose) {
+    btnCalibratePose.textContent = 'Calibrate Pose (3s)';
+  }
+  setWebcamBadge('Idle', 'info');
+}
+
+async function startWebcamTracking() {
+  if (!btnWebcamToggle) return;
+  btnWebcamToggle.disabled = true;
+  setWebcamBadge('Loading AI...', 'warn');
+  ensureObsMocapSocket();
+
+  try {
+    await visionRunner.start({
+      deviceId: selWebcamDevice?.value || '',
+      mirror: chkWebcamMirror ? chkWebcamMirror.checked : true,
+      onStatus: (msg, isErr) => {
+        showStatus(msg, isErr ? 'error' : 'info');
+      },
+      onResults: (packet) => {
+        retargeter.solveFromPacket(packet, currentVrm);
+        if (webcamStatusLbl && !retargeter.calibrator.wantsCapture) {
+          const modeTag = retargeter.mode === 'upper' ? 'Upper' : 'Full';
+          setWebcamBadge(`${modeTag} • ${packet.fps || 30} FPS`, 'ok');
+        }
+        const now = performance.now();
+        if (now - lastObsMocapSend >= 32) {
+          lastObsMocapSend = now;
+          sendObsMocapFrame(retargeter.toWireFrame());
+        }
+      },
+    });
+    webcamActive = true;
+    await populateWebcamDevices();
+    document.querySelectorAll('.pose-btn').forEach((b) => b.classList.remove('active-pill'));
+    btnWebcamToggle.textContent = 'Stop Webcam Tracking';
+    btnWebcamToggle.classList.remove('btn-primary');
+    btnWebcamToggle.classList.add('active-pill');
+    setWebcamBadge('Live', 'ok');
+    showStatus('Webcam Full-Body Tracking active! Stand or sit naturally and click Calibrate Pose (3s) if needed.', 'ok');
+  } catch (err) {
+    stopWebcamTracking();
+    setWebcamBadge('Cam Error', 'no');
+    showStatus(`Webcam start failed: ${err.message || err}`, 'error');
+  } finally {
+    btnWebcamToggle.disabled = false;
+  }
+}
+
+if (btnWebcamToggle) {
+  btnWebcamToggle.addEventListener('click', () => {
+    if (webcamActive) stopWebcamTracking();
+    else startWebcamTracking();
+  });
+}
+
+if (selWebcamDevice) {
+  selWebcamDevice.addEventListener('change', () => {
+    if (webcamActive) startWebcamTracking();
+  });
+}
+
+if (selTrackingMode) {
+  selTrackingMode.addEventListener('change', (e) => {
+    retargeter.mode = e.target.value;
+  });
+}
+
+if (rngSmoothing) {
+  rngSmoothing.addEventListener('input', (e) => {
+    const v = parseFloat(e.target.value);
+    retargeter.setSmoothing(v);
+    if (lblSmoothing) {
+      lblSmoothing.textContent = v < 0.28 ? 'Low' : v < 0.68 ? 'Med' : 'High';
+    }
+  });
+}
+
+if (chkLockHips) {
+  chkLockHips.addEventListener('change', (e) => {
+    retargeter.lockHips = e.target.checked;
+  });
+}
+
+if (chkWebcamMirror) {
+  chkWebcamMirror.addEventListener('change', (e) => {
+    visionRunner.mirror = e.target.checked;
+    retargeter.calibrator.reset();
+    retargeter.resetFilters();
+  });
+}
+
+if (chkTrackFace) {
+  chkTrackFace.addEventListener('change', (e) => {
+    retargeter.trackFace = e.target.checked;
+  });
+}
+
+if (btnCalibratePose) {
+  btnCalibratePose.addEventListener('click', () => {
+    if (!webcamActive && !retargeter.active) {
+      showStatus('Enable Webcam Tracking first, then click Calibrate Pose.', 'info');
+      return;
+    }
+    retargeter.calibrator.startCountdown(
+      3,
+      (sec) => {
+        btnCalibratePose.textContent = `Hold Pose... ${sec}s`;
+        setWebcamBadge(`Calibrating ${sec}s`, 'warn');
+      },
+      () => {
+        btnCalibratePose.textContent = 'Calibrated ✓';
+        setWebcamBadge('Calibrated', 'ok');
+        showStatus('Neutral posture & camera angle calibrated!', 'ok');
+        setTimeout(() => {
+          if (btnCalibratePose) btnCalibratePose.textContent = 'Calibrate Pose (3s)';
+        }, 1800);
+      }
+    );
+  });
+}
+
+if (btnDebugSkeleton) {
+  btnDebugSkeleton.addEventListener('click', () => {
+    showDebugCam = !showDebugCam;
+    visionRunner.setDebugCanvas(debugCanvas, showDebugCam);
+    if (debugWrap) debugWrap.classList.toggle('hidden', !showDebugCam);
+    btnDebugSkeleton.textContent = showDebugCam ? 'Debug Cam: ON' : 'Debug Cam: OFF';
+    btnDebugSkeleton.classList.toggle('active-pill', showDebugCam);
+  });
+}
+
+window.addEventListener('beforeunload', () => {
+  sendObsMocapFrame({ type: 'mocap', active: false });
+  visionRunner.dispose();
 });
 
 document.getElementById('btn-toggle-bones').addEventListener('click', (e) => {
@@ -786,6 +1044,7 @@ fetch('/api/health')
     isPublicWebMode = Boolean(h.public_web_mode);
     if (isPublicWebMode) {
       document.querySelector('a[href="/dock"]')?.classList.add('hidden');
+      document.getElementById('row-sync-obs')?.classList.add('hidden');
     }
     const badge = document.getElementById('server-key-badge');
     const lbl = document.getElementById('apikey-label');

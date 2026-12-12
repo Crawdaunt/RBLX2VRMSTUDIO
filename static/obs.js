@@ -72,6 +72,11 @@ let obsState = {
 let micVisemes = { aa: 0, ee: 0, oh: 0, ih: 0, level: 0 };
 let lastAudioTime = 0;
 
+let mocapState = { active: false, bones: {}, hip: [0, 0, 0], expr: {} };
+let lastMocapTime = 0;
+const _tmpMocapQuat = new THREE.Quaternion();
+const _identityQuat = new THREE.Quaternion(0, 0, 0, 1);
+
 // Camera presets (base position & lookAt target before zoom/offsets)
 const CAM_PRESETS = {
   upper: { pos: [0.0, 1.18, 1.92], target: [0.0, 1.12, 0.0] },
@@ -166,6 +171,14 @@ function connectWS() {
       } else if (msg.type === 'audio' && msg.visemes) {
         micVisemes = msg.visemes;
         lastAudioTime = performance.now();
+      } else if (msg.type === 'mocap') {
+        mocapState = {
+          active: Boolean(msg.active),
+          bones: msg.bones || {},
+          hip: msg.hip || [0, 0, 0],
+          expr: msg.expr || {},
+        };
+        lastMocapTime = performance.now();
       }
     } catch (e) {
       console.error('WS parse error:', e);
@@ -315,64 +328,94 @@ function animate() {
       restHipsY = hipsNode.position.y;
     }
 
-    // Verified non-clipping VRM 0.0 poses
-    const boneTargets = {};
-    let hipsHop = 0.0;
-    const pose = obsState.pose || 'apose';
+    // Verified non-clipping VRM 0.0 poses (or live Webcam Full-Body Mocap stream when active!)
+    const mocapFresh = mocapState.active && (performance.now() - lastMocapTime < 650);
+    const poseAlpha = 1.0 - Math.exp(-dt * (mocapFresh ? 22.0 : 14.0));
 
-    if (pose === 'apose') {
-      const breathe = Math.sin(t * 2.0) * 0.022;
-      const sway = Math.sin(t * 1.1) * 0.028;
-      setTargetBone(boneTargets, 'rightUpperArm', 0, 0.16, -1.00 - breathe);
-      setTargetBone(boneTargets, 'leftUpperArm', 0, -0.16, 1.00 + breathe);
-      setTargetBone(boneTargets, 'rightLowerArm', 0, 0.20, 0.08);
-      setTargetBone(boneTargets, 'leftLowerArm', 0, -0.20, -0.08);
-      setTargetBone(boneTargets, 'spine', 0, sway * 0.45, sway * 0.2);
-      setTargetBone(boneTargets, 'head', Math.sin(t * 1.4) * 0.03, sway * 0.8, Math.sin(t * 0.9) * 0.025);
-    } else if (pose === 'wave') {
-      const wave = Math.sin(t * 5.6) * 0.20;
-      setTargetBone(boneTargets, 'rightUpperArm', 0, 0.16, -1.00);
-      setTargetBone(boneTargets, 'rightLowerArm', 0, 0.20, 0.08);
-      setTargetBone(boneTargets, 'leftUpperArm', 0, -0.22, 0.18);
-      setTargetBone(boneTargets, 'leftLowerArm', 0, -0.14, -1.22 + wave);
-      setTargetBone(boneTargets, 'spine', 0, -0.03, -0.02);
-      setTargetBone(boneTargets, 'head', 0.03, 0.08, 0.04);
-    } else if (pose === 'bounce') {
-      const b = Math.abs(Math.sin(t * 4.2));
-      const side = Math.sin(t * 2.1);
-      hipsHop = b * 0.022;
-      setTargetBone(boneTargets, 'hips', 0, side * 0.07, side * 0.025);
-      setTargetBone(boneTargets, 'spine', 0, side * 0.04, 0);
-      setTargetBone(boneTargets, 'rightUpperArm', 0, 0.24, -0.82 + b * 0.12);
-      setTargetBone(boneTargets, 'leftUpperArm', 0, -0.24, 0.82 - b * 0.12);
-      setTargetBone(boneTargets, 'rightLowerArm', 0, 0.42, 0.46 + b * 0.08);
-      setTargetBone(boneTargets, 'leftLowerArm', 0, -0.42, -0.46 - b * 0.08);
-      setTargetBone(boneTargets, 'head', 0.04 * b, side * 0.08, side * 0.04);
+    if (mocapFresh) {
+      for (const bname of Object.keys(currentVrm.humanoid.humanBones)) {
+        const node = currentVrm.humanoid.getNormalizedBoneNode(bname);
+        if (!node) continue;
+        const arr = mocapState.bones[bname];
+        if (arr && arr.length === 4) {
+          _tmpMocapQuat.set(arr[0], arr[1], arr[2], arr[3]);
+          node.quaternion.slerp(_tmpMocapQuat, poseAlpha);
+        } else {
+          node.quaternion.slerp(_identityQuat, poseAlpha);
+        }
+        smoothedBones[bname] = [node.rotation.x, node.rotation.y, node.rotation.z];
+      }
+      if (hipsNode && restHipsY !== null) {
+        const hx = mocapState.hip[0] || 0;
+        const hy = Math.max(0.28, restHipsY + (mocapState.hip[1] || 0));
+        const hz = mocapState.hip[2] || 0;
+        hipsNode.position.x += (hx - hipsNode.position.x) * poseAlpha;
+        hipsNode.position.y += (hy - hipsNode.position.y) * poseAlpha;
+        hipsNode.position.z += (hz - hipsNode.position.z) * poseAlpha;
+      }
+    } else {
+      const boneTargets = {};
+      let hipsHop = 0.0;
+      const pose = obsState.pose || 'apose';
+
+      if (pose === 'apose') {
+        const breathe = Math.sin(t * 2.0) * 0.022;
+        const sway = Math.sin(t * 1.1) * 0.028;
+        setTargetBone(boneTargets, 'rightUpperArm', 0, 0.16, -1.00 - breathe);
+        setTargetBone(boneTargets, 'leftUpperArm', 0, -0.16, 1.00 + breathe);
+        setTargetBone(boneTargets, 'rightLowerArm', 0, 0.20, 0.08);
+        setTargetBone(boneTargets, 'leftLowerArm', 0, -0.20, -0.08);
+        setTargetBone(boneTargets, 'spine', 0, sway * 0.45, sway * 0.2);
+        setTargetBone(boneTargets, 'head', Math.sin(t * 1.4) * 0.03, sway * 0.8, Math.sin(t * 0.9) * 0.025);
+      } else if (pose === 'wave') {
+        const wave = Math.sin(t * 5.6) * 0.20;
+        setTargetBone(boneTargets, 'rightUpperArm', 0, 0.16, -1.00);
+        setTargetBone(boneTargets, 'rightLowerArm', 0, 0.20, 0.08);
+        setTargetBone(boneTargets, 'leftUpperArm', 0, -0.22, 0.18);
+        setTargetBone(boneTargets, 'leftLowerArm', 0, -0.14, -1.22 + wave);
+        setTargetBone(boneTargets, 'spine', 0, -0.03, -0.02);
+        setTargetBone(boneTargets, 'head', 0.03, 0.08, 0.04);
+      } else if (pose === 'bounce') {
+        const b = Math.abs(Math.sin(t * 4.2));
+        const side = Math.sin(t * 2.1);
+        hipsHop = b * 0.022;
+        setTargetBone(boneTargets, 'hips', 0, side * 0.07, side * 0.025);
+        setTargetBone(boneTargets, 'spine', 0, side * 0.04, 0);
+        setTargetBone(boneTargets, 'rightUpperArm', 0, 0.24, -0.82 + b * 0.12);
+        setTargetBone(boneTargets, 'leftUpperArm', 0, -0.24, 0.82 - b * 0.12);
+        setTargetBone(boneTargets, 'rightLowerArm', 0, 0.42, 0.46 + b * 0.08);
+        setTargetBone(boneTargets, 'leftLowerArm', 0, -0.42, -0.46 - b * 0.08);
+        setTargetBone(boneTargets, 'head', 0.04 * b, side * 0.08, side * 0.04);
+      }
+
+      for (const bname of Object.keys(currentVrm.humanoid.humanBones)) {
+        const node = currentVrm.humanoid.getNormalizedBoneNode(bname);
+        if (!node) continue;
+        const tgt = boneTargets[bname] || [0, 0, 0];
+        const cur = smoothedBones[bname] || [0, 0, 0];
+        cur[0] += (tgt[0] - cur[0]) * poseAlpha;
+        cur[1] += (tgt[1] - cur[1]) * poseAlpha;
+        cur[2] += (tgt[2] - cur[2]) * poseAlpha;
+        smoothedBones[bname] = cur;
+        node.rotation.set(cur[0], cur[1], cur[2]);
+      }
+      if (hipsNode && restHipsY !== null) {
+        hipsNode.position.x += (0 - hipsNode.position.x) * poseAlpha;
+        hipsNode.position.y += (restHipsY + hipsHop - hipsNode.position.y) * poseAlpha;
+        hipsNode.position.z += (0 - hipsNode.position.z) * poseAlpha;
+      }
     }
 
-    const poseAlpha = 1.0 - Math.exp(-dt * 14.0);
-    for (const bname of Object.keys(currentVrm.humanoid.humanBones)) {
-      const node = currentVrm.humanoid.getNormalizedBoneNode(bname);
-      if (!node) continue;
-      const tgt = boneTargets[bname] || [0, 0, 0];
-      const cur = smoothedBones[bname] || [0, 0, 0];
-      cur[0] += (tgt[0] - cur[0]) * poseAlpha;
-      cur[1] += (tgt[1] - cur[1]) * poseAlpha;
-      cur[2] += (tgt[2] - cur[2]) * poseAlpha;
-      smoothedBones[bname] = cur;
-      node.rotation.set(cur[0], cur[1], cur[2]);
-    }
-    if (hipsNode && restHipsY !== null) {
-      hipsNode.position.y += (restHipsY + hipsHop - hipsNode.position.y) * poseAlpha;
-    }
-
-    // Expressions: active keybind preset + auto-blink + server mic lip-sync + optional demo talk
+    // Expressions: active keybind preset (overrides mocap when active) + mocap face + auto-blink + server mic lip-sync
     if (currentVrm.expressionManager) {
       const weights = obsState.expression_weights || {};
+      const hotkeyActive = obsState.expression && obsState.expression !== 'neutral';
+      const mocapExpr = mocapFresh ? (mocapState.expr || {}) : {};
+      const mocapHasBlink = mocapFresh && ((mocapExpr.blink || 0) > 0.02 || (mocapExpr.blinkLeft || 0) > 0.02 || (mocapExpr.blinkRight || 0) > 0.02);
 
       let blinkVal = Number(weights.blink) || 0;
       const eyeOccupied = (weights.happy || 0) > 0.3 || (weights.blinkLeft || 0) > 0.3 || (weights.blinkRight || 0) > 0.3;
-      if (obsState.auto_blink && blinkVal < 0.05 && !eyeOccupied) {
+      if (obsState.auto_blink && blinkVal < 0.05 && !eyeOccupied && !mocapHasBlink) {
         const cycle = t % 3.6;
         if (cycle > 3.42) {
           const p = (cycle - 3.42) / 0.18;
@@ -380,7 +423,6 @@ function animate() {
         }
       }
 
-      // Decay mic visemes cleanly if stream stopped
       const audioFresh = performance.now() - lastAudioTime < 280;
       const activeMic = audioFresh ? micVisemes : { aa: 0, ee: 0, oh: 0, ih: 0 };
 
@@ -411,7 +453,10 @@ function animate() {
 
       const easeAlpha = 1.0 - Math.exp(-dt * 18.0);
       for (const k of ALL_EXPR_KEYS) {
-        let targetV = Math.max(Number(weights[k]) || 0, demoTargets[k] || 0);
+        const mocapVal = hotkeyActive && ['happy', 'relaxed', 'angry', 'sad'].includes(k)
+          ? 0
+          : (Number(mocapExpr[k]) || 0);
+        let targetV = Math.max(Number(weights[k]) || 0, demoTargets[k] || 0, mocapVal);
         if (k === 'blink') targetV = Math.max(targetV, blinkVal);
         if (k === 'aa') targetV = Math.max(targetV, activeMic.aa || 0);
         if (k === 'ee') targetV = Math.max(targetV, activeMic.ee || 0);

@@ -1095,13 +1095,14 @@ def build_rig_and_export(args: argparse.Namespace) -> None:
                 v.co.z += 0.020
             obj.data.update()
 
-    # Measure arm bone X coordinates after T-pose
+    # Measure arm bone X coordinates after T-pose (place wrist hinge at 16% cuff seam for clean 3-DOF mitt-hand mocap)
     if parts["right_arm"]:
         r_ua_mn, r_ua_mx, _ = obj_world_bbox(parts["right_arm"][0][0])
         r_ha_mn, r_ha_mx, _ = obj_world_bbox(parts["right_arm"][-1][0])
         r_upper_arm_x = r_shoulder_pivot.x
-        r_hand_x = r_ha_mn.x + (r_ha_mx.x - r_ha_mn.x) * 0.35
-        r_hand_tip_x = r_ha_mx.x
+        wrist_ratio = 0.16 if len(parts["right_arm"]) >= 3 else 0.72
+        r_hand_x = r_ha_mn.x + (r_ha_mx.x - r_ha_mn.x) * wrist_ratio
+        r_hand_tip_x = max(r_ha_mx.x, r_hand_x + 0.07)
         if len(parts["right_arm"]) >= 2:
             r_la_mn, r_la_mx, _ = obj_world_bbox(parts["right_arm"][1][0])
             r_lower_arm_x = (r_ua_mx.x + r_la_mn.x) * 0.5
@@ -1117,8 +1118,9 @@ def build_rig_and_export(args: argparse.Namespace) -> None:
         l_ua_mn, l_ua_mx, _ = obj_world_bbox(parts["left_arm"][0][0])
         l_ha_mn, l_ha_mx, _ = obj_world_bbox(parts["left_arm"][-1][0])
         l_upper_arm_x = l_shoulder_pivot.x
-        l_hand_x = l_ha_mx.x - (l_ha_mx.x - l_ha_mn.x) * 0.35
-        l_hand_tip_x = l_ha_mn.x
+        wrist_ratio_l = 0.16 if len(parts["left_arm"]) >= 3 else 0.72
+        l_hand_x = l_ha_mx.x - (l_ha_mx.x - l_ha_mn.x) * wrist_ratio_l
+        l_hand_tip_x = min(l_ha_mn.x, l_hand_x - 0.07)
         if len(parts["left_arm"]) >= 2:
             l_la_mn, l_la_mx, _ = obj_world_bbox(parts["left_arm"][1][0])
             l_lower_arm_x = (l_ua_mn.x + l_la_mx.x) * 0.5
@@ -1272,7 +1274,25 @@ def build_rig_and_export(args: argparse.Namespace) -> None:
                     assign_vertex_group(extra[0], b_bot)
             elif n == 2:
                 assign_vertex_group(limb_list[0][0], b_top)
-                assign_vertex_group(limb_list[1][0], b_mid)
+                dist_obj = limb_list[1][0]
+                d_coords = [abs(v.co.x) if axis == "X" else -v.co.z for v in dist_obj.data.vertices]
+                dc_min, dc_max = min(d_coords), max(d_coords)
+                d_span = max(dc_max - dc_min, 0.01)
+                wm, wb = {}, {}
+                for v, cval in zip(dist_obj.data.vertices, d_coords):
+                    t = (cval - dc_min) / d_span
+                    if t < 0.72:
+                        b = max(0.0, (t - 0.64) / 0.16)
+                        wm[v.index] = 1.0 - b
+                        if b > 0.0:
+                            wb[v.index] = b
+                    else:
+                        b = min(1.0, 0.5 + (t - 0.72) / 0.16)
+                        if 1.0 - b > 0.0:
+                            wm[v.index] = 1.0 - b
+                        wb[v.index] = b
+                assign_vertex_group(dist_obj, b_mid, wm)
+                assign_vertex_group(dist_obj, b_bot, wb)
             else:
                 obj = limb_list[0][0]
                 mn, mx, _ = obj_world_bbox(obj)

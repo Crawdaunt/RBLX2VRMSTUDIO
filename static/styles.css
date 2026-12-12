@@ -674,6 +674,22 @@ input[type="range"] {
   color: #a7f3d0;
 }
 
+.debug-cam-wrap {
+  position: relative;
+  width: 100%;
+  border-radius: 9px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: #07090e;
+}
+
+#tracking-debug-canvas {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  display: block;
+}
+
 .hidden { display: none !important; }
 
 @media (max-width: 1120px) {

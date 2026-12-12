@@ -457,6 +457,8 @@ async def ws_obs_endpoint(ws: WebSocket):
                 )
             elif mtype == "patch" and isinstance(msg.get("patch"), dict):
                 obs_hub.update_state(msg["patch"])
+            elif mtype == "mocap":
+                await obs_hub.broadcast_async(msg)
     except WebSocketDisconnect:
         pass
     except Exception:
