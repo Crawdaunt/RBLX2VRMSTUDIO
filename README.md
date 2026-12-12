@@ -1,6 +1,6 @@
-# RBLX2VRM Studio v2.1 — Launch-Ready Roblox Avatar to 3D VTuber (`.VRM`) Web Platform
+# RBLX2VRM Studio v2.2 — Launch-Ready Roblox Avatar to 3D VTuber (`.VRM`) Web Platform
 
-Turn **anyone's Roblox avatar** (`R15` or `R6`, `3D Dynamic Heads` or `Classic 2D Faces`) into a broadcast-ready, UniVRM-normalized **3D VTuber model (`.vrm` 0.0)** — complete with **built-in single-webcam Full-Body & Mitt-Hand Motion Tracking**, live WebGL preview, 12 facial expressions & `:3` / vowel lip-sync blendshapes, secondary spring-bone cape physics, a downloadable `.ZIP` VTuber Starter Pack, and a native **OBS Studio VTuber Plugin & Global Keybind Deck**.
+Turn **anyone's Roblox avatar** (`R15` or `R6`, `3D Dynamic Heads` or `Classic 2D Faces`) into a broadcast-ready, UniVRM-normalized **3D VTuber model (`.vrm` 0.0)** — complete with **built-in single-webcam Full-Body & Mitt-Hand Motion Tracking**, **Virtual Motion Capture (VMC) OSC UDP streaming** (`VSeeFace` / `Warudo` / `VNyan`), live WebGL preview, 12 facial expressions & `:3` / vowel lip-sync blendshapes, secondary spring-bone cape physics, a downloadable `.ZIP` VTuber Starter Pack, and a native **OBS Studio VTuber Plugin & Global Keybind Deck**.
 
 ---
 
@@ -16,8 +16,9 @@ Turn **anyone's Roblox avatar** (`R15` or `R6`, `3D Dynamic Heads` or `Classic 2
   - Automatic `rbx_alphamode overlay` face/skin compositing over `Kd` skin colors while preserving `BLEND` transparency on glasses/visors.
   - Non-layered single-surface 3D eye blink, brow, and `:3` / oval lip-sync deformers (`Blink`, `Blink_L`, `Blink_R`, `A`, `I`, `U`, `E`, `O`, `Joy`, `Fun`, `Angry`, `Sorrow`).
   - Automatic `cape_0..N` spring-bone physics chains for capes, wings, and back accessories.
-- **Built-In Single-Webcam Full-Body Motion Capture (`static/tracking/`)**:
-  - Real-time async `@mediapipe/tasks-vision` (`PoseLandmarker` + `HandLandmarker` + `FaceLandmarker`) driving all 19 VRM humanoid bones, 3-DOF blocky mitt-hand palm/wrist orientation (plus dynamic finger curl when finger bones exist), ARKit-to-VRM facial blink & vowel blendshapes, One-Euro Quaternion `slerp` smoothing, 3-second neutral pose calibration, seated/desk leg-occlusion fallback, and ~30 Hz live `/ws/obs` forwarding into OBS Studio.
+- **Built-In Single-Webcam Full-Body Motion Capture & VMC OSC Performer (`static/tracking/`)**:
+  - Real-time async `@mediapipe/tasks-vision` (`PoseLandmarker` + `HandLandmarker` + `FaceLandmarker`) driving all 19 VRM humanoid bones, 3-DOF blocky mitt-hand palm/wrist orientation (plus dynamic finger curl when finger bones exist), ARKit-to-VRM facial blink & vowel blendshapes, One-Euro Quaternion `slerp` smoothing, 3-second neutral pose calibration, and seated/desk leg-occlusion fallback.
+  - **VMC Protocol Binary OSC Output (`UDP 39539`)**: Packs standard VMC OSC `#bundle` packets (`/VMC/Ext/OK`, `/VMC/Ext/T`, `/VMC/Ext/Root/Pos`, `/VMC/Ext/Bone/Pos`, `/VMC/Ext/Blend/Val`, `/VMC/Ext/Blend/Apply`) in Unity left-handed coordinates with `HumanBodyBones` PascalCase names at `30 Hz` or `60 Hz` for **VSeeFace**, **Warudo**, and **VNyan**.
 - **Full VTuber + OBS Starter Pack (`.ZIP`)**: One-click bundle with `<Username>.vrm`, `OBS_Plugin/rblx2vrm_obs_plugin.lua`, and `QUICKSTART_AND_REQUIREMENTS.md`.
 - **Production Safeguards**: Worker concurrency semaphore (`MAX_CONCURRENT_JOBS`), upload byte cap (`MAX_UPLOAD_MB`), and automatic TTL job cleanup (`JOB_TTL_HOURS`).
 
@@ -85,3 +86,23 @@ cp .env.example .env
 docker compose up --build -d
 ```
 Verify readiness at `http://localhost:8765/api/health`.
+
+---
+
+## 4. Connecting VMC Protocol Output (`127.0.0.1:39539`) to VSeeFace, Warudo & VNyan
+
+RBLX2VRM Studio includes a built-in **VMC Performer OSC Sender** in the right-hand **VMC OSC Output (UDP)** panel:
+
+1. **Load your converted `.vrm` into your target VTuber app and enable VMC Receiver on UDP port `39539`:**
+   - **VSeeFace**: Load your `.vrm` &rarr; **General Settings &rarr; OSC/VMC receiver** &rarr; check **Track face features / Track hands / Track body** (or **Receive** on Port `39539`).
+   - **Warudo**: Place your `.vrm` in `StreamingAssets/Characters` &rarr; select **VMC Receiver** as your motion capture blueprint on Port `39539`.
+   - **VNyan**: Load your `.vrm` &rarr; **Settings &rarr; VMC / Motion** &rarr; enable **VMC Receiver** on Port `39539`.
+2. **Start Streaming from RBLX2VRM Studio:**
+   - **When running RBLX2VRM Studio locally (`http://127.0.0.1:8765/`)**: No extra bridge script is required! The FastAPI backend's `/ws/vmc` endpoint transmits binary OSC UDP bundles directly to `127.0.0.1:39539` (or a 2-PC LAN IP). Click **Enable VMC Stream (39539)** (and optionally **Enable Webcam Tracking**).
+   - **When visiting a remote / cloud-hosted RBLX2VRM Studio website**: Browsers block raw UDP sockets directly, so launch the lightweight local WebSocket-to-UDP bridge on your PC (also included inside every downloaded `.ZIP` Starter Pack):
+     ```bash
+     pip install websockets
+     python scripts/vmc_udp_bridge.py --ws-port 39540 --udp-host 127.0.0.1 --udp-port 39539
+     ```
+     Set **WS Relay URL** in the web UI to `ws://127.0.0.1:39540` and click **Enable VMC Stream (39539)**.
+

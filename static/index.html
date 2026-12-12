@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RBLX2VRM Studio — Turn Any Roblox Avatar Into a 3D VTuber (.VRM)</title>
-  <link rel="stylesheet" href="/static/styles.css?v=2.1.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=2.2.0" />
   <script type="importmap">
     {
       "imports": {
@@ -332,6 +332,47 @@
         </div>
       </div>
 
+      <!-- VMC PROTOCOL OSC OUTPUT PANEL -->
+      <div class="card">
+        <div class="card-title">
+          <span>VMC OSC Output (UDP)</span>
+          <span id="vmc-status-lbl" class="pill-tag pill-info">Off</span>
+        </div>
+
+        <button id="btn-vmc-toggle" class="btn" type="button" style="width:100%;">
+          Enable VMC Stream (39539)
+        </button>
+
+        <div class="grid-2">
+          <label>
+            Target Host IP
+            <input id="inp-vmc-host" type="text" value="127.0.0.1" placeholder="127.0.0.1" />
+          </label>
+          <label>
+            UDP Port
+            <input id="inp-vmc-port" type="number" min="1024" max="65535" value="39539" />
+          </label>
+        </div>
+
+        <div class="grid-2">
+          <label>
+            Send Rate
+            <select id="sel-vmc-rate">
+              <option value="30" selected>30 Hz (Standard)</option>
+              <option value="60">60 Hz (High FPS)</option>
+            </select>
+          </label>
+          <label>
+            WS Relay URL
+            <input id="inp-vmc-relay" type="text" value="" placeholder="ws://127.0.0.1:8765/ws/vmc" />
+          </label>
+        </div>
+
+        <div class="help-box" style="font-size:10.5px;">
+          Streams live bones &amp; expressions to <b>VSeeFace</b>, <b>Warudo</b>, or <b>VNyan</b> (enable VMC Receiver on port <code>39539</code>). Using a remote cloud site? Run <a href="/api/vmc/bridge.py" download="vmc_udp_bridge.py" style="color:var(--cyan);">vmc_udp_bridge.py</a> locally on <code>ws://127.0.0.1:39540</code>.
+        </div>
+      </div>
+
       <div class="card">
         <div class="card-title"><span>Live Mic &amp; Idle Test</span></div>
         <div class="grid-2">
@@ -619,6 +660,6 @@ python -m uvicorn app.server:app --host 0.0.0.0 --port 8765</div>
     </div>
   </section>
 
-  <script type="module" src="/static/viewer.js?v=2.1.0"></script>
+  <script type="module" src="/static/viewer.js?v=2.2.0"></script>
 </body>
 </html>

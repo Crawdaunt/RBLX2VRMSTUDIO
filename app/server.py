@@ -6,6 +6,7 @@ import asyncio
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 import io
+import json
 import os
 from pathlib import Path
 import re
@@ -36,6 +37,7 @@ from app.pipeline import (
     find_blender_executable,
 )
 from app.roblox_client import lookup_user
+from app.vmc_osc import VMCUDPRelay
 
 
 def _load_dotenv_if_present(dotenv_path: Path) -> None:
@@ -227,13 +229,14 @@ Included in this bundle:
    - 12 VRM Facial Expressions & Lip-Sync Visemes (`Blink`, `Blink_L`, `Blink_R`, `A`, `I`, `U`, `E`, `O`, `Joy`, `Fun`, `Angry`, `Sorrow`)
    - MToon anime shaders & secondary spring-bone physics
 2. `OBS_Plugin/rblx2vrm_obs_plugin.lua` — Native OBS Studio Lua plugin with hotkeys & auto-overlay
+3. `VMC_Bridge/vmc_udp_bridge.py` — Standalone WebSocket (`ws://127.0.0.1:39540`) -> UDP (`127.0.0.1:39539`) VMC OSC relay for remote browser tracking
 
 ---
 
-## Option A: Use in 3D VTuber Tracking Software (Webcam / iPhone / Mic)
-- **VNyan (Free, Recommended)**: `Avatar -> Load Avatar -> Select {vrm_path.name}`
-- **VSeeFace (Free)**: `Add Avatar -> Select {vrm_path.name} -> Start`
-- **Warudo (Free on Steam)**: Copy `{vrm_path.name}` into Warudo's `StreamingAssets/Characters` folder
+## Option A: Use in 3D VTuber Tracking Software (Webcam / iPhone / Mic / VMC)
+- **VNyan (Free, Recommended)**: `Avatar -> Load Avatar -> Select {vrm_path.name}` (Enable VMC Receiver on port `39539` under Settings -> VMC to receive RBLX2VRM webcam full-body mocap!)
+- **VSeeFace (Free)**: `Add Avatar -> Select {vrm_path.name} -> Start` (`General Settings -> OSC/VMC receiver -> Enable`, Port `39539`)
+- **Warudo (Free on Steam)**: Copy `{vrm_path.name}` into Warudo's `StreamingAssets/Characters` folder (Select `VMC Receiver` blueprint/motion source on port `39539`)
 - **Animaze / Luppet / VMagicMirror**: Import `{vrm_path.name}` directly as a `.vrm` model
 *(Note: VTube Studio 2D only accepts 2D Live2D `.vts`/`.moc3` rigs; for 3D `.vrm` models use VNyan, VSeeFace, Warudo, or the built-in OBS Browser Overlay.)*
 
@@ -249,6 +252,9 @@ Included in this bundle:
         lua_file = OBS_PLUGIN_DIR / "rblx2vrm_obs_plugin.lua"
         if lua_file.is_file():
             zf.write(lua_file, arcname="OBS_Plugin/rblx2vrm_obs_plugin.lua")
+        vmc_bridge_file = PROJECT_DIR / "scripts" / "vmc_udp_bridge.py"
+        if vmc_bridge_file.is_file():
+            zf.write(vmc_bridge_file, arcname="VMC_Bridge/vmc_udp_bridge.py")
         zf.writestr("QUICKSTART_AND_REQUIREMENTS.md", guide.encode("utf-8"))
         zf.writestr(
             "ATTRIBUTION_AND_TOS.txt",
@@ -431,6 +437,65 @@ def api_obs_download_lua():
         media_type="text/x-lua",
         filename="rblx2vrm_obs_plugin.lua",
     )
+
+
+@app.get("/api/vmc/bridge.py")
+def api_vmc_download_bridge():
+    bridge_path = PROJECT_DIR / "scripts" / "vmc_udp_bridge.py"
+    if not bridge_path.is_file():
+        raise HTTPException(status_code=404, detail="VMC UDP bridge script not found.")
+    return FileResponse(
+        path=str(bridge_path),
+        media_type="text/x-python",
+        filename="vmc_udp_bridge.py",
+    )
+
+
+@app.websocket("/ws/vmc")
+async def ws_vmc_endpoint(ws: WebSocket):
+    """Receive binary VMC OSC bundles from local Studio UI and transmit them over UDP (default 127.0.0.1:39539)."""
+    client_host = ws.client.host if ws.client else ""
+    forwarded = ws.headers.get("x-forwarded-for", "").strip()
+    token = ws.query_params.get("token", "")
+    allowed_local = (not PUBLIC_WEB_MODE) and (not forwarded) and _is_loopback_ip(client_host)
+    allowed_token = bool(OBS_CONTROL_TOKEN and token == OBS_CONTROL_TOKEN)
+    if not (allowed_local or allowed_token):
+        await ws.close(code=1008)
+        return
+
+    await ws.accept()
+    relay = VMCUDPRelay("127.0.0.1", 39539)
+    try:
+        await ws.send_json({"type": "vmc_stats", "ok": True, **relay.get_stats()})
+        while True:
+            packet = await ws.receive()
+            if packet.get("type") == "websocket.disconnect":
+                break
+            raw_bytes = packet.get("bytes")
+            raw_text = packet.get("text")
+            if raw_bytes:
+                relay.send_osc_packet(raw_bytes)
+                if relay.packets_sent % 60 == 0:
+                    await ws.send_json({"type": "vmc_stats", "ok": True, **relay.get_stats()})
+            elif raw_text:
+                try:
+                    cfg = json.loads(raw_text)
+                    if cfg.get("type") == "vmc_target":
+                        relay.set_target(
+                            str(cfg.get("host", "127.0.0.1")),
+                            int(cfg.get("port", 39539)),
+                        )
+                        await ws.send_json({"type": "vmc_stats", "ok": True, **relay.get_stats()})
+                except ValueError as err:
+                    await ws.send_json({"type": "vmc_error", "error": str(err)})
+                except Exception:
+                    pass
+    except WebSocketDisconnect:
+        pass
+    except Exception:
+        pass
+    finally:
+        relay.close()
 
 
 @app.websocket("/ws/obs")

@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
-import { VisionRunner } from '/static/tracking/vision_runner.js?v=2.1.0';
-import { VRMFullBodyRetargeter } from '/static/tracking/vrm_retargeter.js?v=2.1.0';
+import { VisionRunner } from '/static/tracking/vision_runner.js?v=2.2.0';
+import { VRMFullBodyRetargeter } from '/static/tracking/vrm_retargeter.js?v=2.2.0';
+import { VMCPerformerSender } from '/static/tracking/vmc_sender.js?v=2.2.0';
 
 // --- DOM refs ---
 const canvas = document.getElementById('viewport-canvas');
@@ -25,8 +26,10 @@ let isPublicWebMode = false;
 // --- Modular Webcam Full-Body Tracking State ---
 const visionRunner = new VisionRunner();
 const retargeter = new VRMFullBodyRetargeter();
+const vmcSender = new VMCPerformerSender();
 window.__visionRunner = visionRunner;
 window.__retargeter = retargeter;
+window.__vmcSender = vmcSender;
 
 let webcamActive = false;
 let obsMocapWs = null;
@@ -750,8 +753,74 @@ if (btnDebugSkeleton) {
 
 window.addEventListener('beforeunload', () => {
   sendObsMocapFrame({ type: 'mocap', active: false });
+  vmcSender.dispose();
   visionRunner.dispose();
 });
+
+// --- VMC Protocol OSC Output UI Wiring ---
+const btnVmcToggle = document.getElementById('btn-vmc-toggle');
+const vmcStatusLbl = document.getElementById('vmc-status-lbl');
+const inpVmcHost = document.getElementById('inp-vmc-host');
+const inpVmcPort = document.getElementById('inp-vmc-port');
+const selVmcRate = document.getElementById('sel-vmc-rate');
+const inpVmcRelay = document.getElementById('inp-vmc-relay');
+
+if (inpVmcRelay && !inpVmcRelay.value) {
+  inpVmcRelay.value = VMCPerformerSender.defaultRelayUrl(false);
+}
+
+function updateVmcUI({ enabled, statusText, kind }) {
+  if (vmcStatusLbl) {
+    vmcStatusLbl.textContent = statusText || (enabled ? 'Streaming' : 'Off');
+    vmcStatusLbl.className = `pill-tag pill-${kind || 'info'}`;
+  }
+  if (btnVmcToggle) {
+    const pVal = inpVmcPort?.value || '39539';
+    btnVmcToggle.textContent = enabled ? 'Stop VMC Stream' : `Enable VMC Stream (${pVal})`;
+    btnVmcToggle.classList.toggle('active-pill', Boolean(enabled));
+  }
+}
+vmcSender.onStatusChange = updateVmcUI;
+
+if (btnVmcToggle) {
+  btnVmcToggle.addEventListener('click', () => {
+    if (vmcSender.enabled) {
+      vmcSender.stop();
+    } else {
+      vmcSender.start({
+        host: inpVmcHost?.value || '127.0.0.1',
+        port: Number(inpVmcPort?.value) || 39539,
+        relayUrl: inpVmcRelay?.value || VMCPerformerSender.defaultRelayUrl(isPublicWebMode),
+        rateHz: Number(selVmcRate?.value) || 30,
+        getVrm: () => currentVrm,
+        getTrackingFlags: () => ({
+          calibrated: 1,
+          tracking: 1,
+        }),
+        onStatusChange: updateVmcUI,
+      });
+    }
+  });
+}
+
+for (const el of [inpVmcHost, inpVmcPort]) {
+  if (el) {
+    el.addEventListener('change', () => {
+      const pVal = inpVmcPort?.value || '39539';
+      if (!vmcSender.enabled && btnVmcToggle) {
+        btnVmcToggle.textContent = `Enable VMC Stream (${pVal})`;
+      } else if (vmcSender.enabled) {
+        vmcSender.sendTargetConfig(inpVmcHost?.value || '127.0.0.1', Number(pVal) || 39539);
+      }
+    });
+  }
+}
+
+if (selVmcRate) {
+  selVmcRate.addEventListener('change', (e) => {
+    vmcSender.setRateHz(Number(e.target.value) || 30);
+  });
+}
 
 document.getElementById('btn-toggle-bones').addEventListener('click', (e) => {
   showBones = !showBones;
@@ -1045,6 +1114,9 @@ fetch('/api/health')
     if (isPublicWebMode) {
       document.querySelector('a[href="/dock"]')?.classList.add('hidden');
       document.getElementById('row-sync-obs')?.classList.add('hidden');
+      if (inpVmcRelay) {
+        inpVmcRelay.value = VMCPerformerSender.defaultRelayUrl(true);
+      }
     }
     const badge = document.getElementById('server-key-badge');
     const lbl = document.getElementById('apikey-label');
