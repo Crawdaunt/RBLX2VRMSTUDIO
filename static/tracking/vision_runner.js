@@ -7,7 +7,7 @@ const MP_VISION_ESM = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10
 const MP_WASM_ROOT = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm';
 const MODEL_BASE = 'https://storage.googleapis.com/mediapipe-models';
 
-const POSE_MODEL_URL = `${MODEL_BASE}/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task`;
+const POSE_MODEL_URL = `${MODEL_BASE}/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task`;
 const HAND_MODEL_URL = `${MODEL_BASE}/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`;
 const FACE_MODEL_URL = `${MODEL_BASE}/face_landmarker/face_landmarker/float16/1/face_landmarker.task`;
 
@@ -50,8 +50,10 @@ export class VisionRunner {
     this._initPromise = null;
 
     this._loopTimer = null;
+    this._rvfcHandle = null;
     this._inFlight = false;
     this._lastVideoTime = -1;
+    this._lastInferTs = 0;
     this._frameCount = 0;
     this._fps = 0;
     this._fpsWindowStart = performance.now();
@@ -131,7 +133,7 @@ export class VisionRunner {
           runningMode: 'VIDEO',
           numFaces: 1,
           outputFaceBlendshapes: true,
-          outputFacialTransformationMatrixes: false,
+          outputFacialTransformationMatrixes: true,
           minFaceDetectionConfidence: 0.5,
           minFacePresenceConfidence: 0.5,
           minTrackingConfidence: 0.5,
@@ -191,7 +193,17 @@ export class VisionRunner {
 
   _scheduleNextTick() {
     if (!this.running) return;
-    this._loopTimer = setTimeout(() => this._processFrame(), 28); // ~33 Hz decoupled async cadence
+    if (typeof this.video.requestVideoFrameCallback === 'function') {
+      this._rvfcHandle = this.video.requestVideoFrameCallback(() => {
+        this._rvfcHandle = null;
+        this._processFrame();
+      });
+    } else {
+      this._loopTimer = setTimeout(() => {
+        this._loopTimer = null;
+        this._processFrame();
+      }, 16);
+    }
   }
 
   _processFrame() {
@@ -213,9 +225,11 @@ export class VisionRunner {
     this._inFlight = true;
 
     try {
-      const nowMs = performance.now();
+      // Strictly monotonic timestamp for MediaPipe VIDEO mode
+      const nowMs = Math.max(performance.now(), this._lastInferTs + 1.0);
+      this._lastInferTs = nowMs;
+
       const poseRes = this._poseLandmarker.detectForVideo(this.video, nowMs);
-      // Stagger timestamp by +0.1ms if needed so monotonically increasing timestamps never collide
       const handRes = this._handLandmarker.detectForVideo(this.video, nowMs + 0.05);
       const faceRes = this._faceLandmarker.detectForVideo(this.video, nowMs + 0.10);
 
@@ -240,6 +254,7 @@ export class VisionRunner {
         ),
         faceBlendshapes: faceRes?.faceBlendshapes?.[0]?.categories || null,
         faceLandmarks2D: faceRes?.faceLandmarks?.[0] || null,
+        faceMatrix: faceRes?.facialTransformationMatrixes?.[0]?.data || null,
       };
 
       this.latestResult = packet;
@@ -346,6 +361,10 @@ export class VisionRunner {
     if (this._loopTimer) {
       clearTimeout(this._loopTimer);
       this._loopTimer = null;
+    }
+    if (this._rvfcHandle !== null && typeof this.video.cancelVideoFrameCallback === 'function') {
+      try { this.video.cancelVideoFrameCallback(this._rvfcHandle); } catch (_) {}
+      this._rvfcHandle = null;
     }
     if (this.stream) {
       this.stream.getTracks().forEach((t) => {

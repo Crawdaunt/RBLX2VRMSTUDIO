@@ -20,10 +20,13 @@ const EXTRA_EXPRESSIONS = [
 ];
 
 const POSES = [
-  { id: 'apose',  name: 'VTuber Idle',  sub: 'Breathing A-pose' },
-  { id: 'wave',   name: 'Wave Hello',   sub: 'Left hand wave' },
-  { id: 'bounce', name: 'Happy Bounce', sub: 'Upbeat sway' },
-  { id: 'tpose',  name: 'T-Pose',       sub: 'Rest calibration' },
+  { id: 'apose',      name: 'VTuber Idle',   sub: 'Breathing A-pose' },
+  { id: 'wave',       name: 'Wave Hello',    sub: 'Left hand wave' },
+  { id: 'bounce',     name: 'Happy Bounce',  sub: 'Upbeat sway' },
+  { id: 'tpose',      name: 'T-Pose',        sub: 'Rest calibration' },
+  { id: 'bongo',      name: 'Bongo Gamer',   sub: 'Mouse + Key tap desk' },
+  { id: 'bongo_peek', name: 'Bongo Peek :3', sub: 'Low cat peek + keys' },
+  { id: 'bongo_hype', name: 'Bongo Dual-Tap', sub: 'Fast gamer bongo' },
 ];
 
 const DEFAULT_KEYBINDS = {
@@ -115,6 +118,7 @@ createPadGrid('pose-grid', POSES, 'pose');
 
 function startRecording(action) {
   recordingAction = action;
+  sendPatch({ hotkey_recording: true, recording_timeout_sec: 45 });
   renderState();
 }
 
@@ -124,8 +128,9 @@ function updateBindModeUI() {
   btn.textContent = bindEditMode ? 'Done Binding' : 'Edit Keybinds';
   btn.classList.toggle('active-pill', bindEditMode);
   banner.classList.toggle('hidden', !bindEditMode);
-  if (!bindEditMode) {
+  if (!bindEditMode && recordingAction) {
     recordingAction = null;
+    sendPatch({ hotkey_recording: false });
   }
   renderState();
 }
@@ -154,14 +159,15 @@ async function sendPatch(patch) {
 }
 
 async function sendTrigger(payload) {
+  const withSource = { source: 'dock', ...payload };
   if (ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({ type: 'trigger', ...payload }));
+    ws.send(JSON.stringify({ type: 'trigger', ...withSource }));
     return;
   }
   const r = await fetch('/api/obs/trigger', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
+    body: JSON.stringify(withSource),
   });
   const d = await r.json();
   if (d.state) {
@@ -199,6 +205,11 @@ function renderState() {
   }
 
   document.getElementById('active-readout').textContent = `${state.expression} • ${state.pose}`;
+  const bongoLbl = document.getElementById('bongo-input-readout');
+  if (bongoLbl && !['bongo', 'bongo_peek', 'bongo_hype'].includes(state.pose)) {
+    bongoLbl.textContent = 'Bongo Mouse/Key Tracker: Standby (Select a Bongo pose to track mouse + keys globally)';
+    bongoLbl.style.color = 'var(--muted)';
+  }
   document.getElementById('chk-global-hk').checked = Boolean(state.hotkeys_enabled);
   document.getElementById('chk-toggle-neutral').checked = Boolean(state.toggle_to_neutral);
 
@@ -206,7 +217,9 @@ function renderState() {
   const boundActions = Object.entries(kb).filter(([, v]) => v && v.trim());
   const okCount = boundActions.filter(([k]) => hkStatus[k] !== false).length;
   const hkSummary = document.getElementById('hk-summary');
-  if (!state.hotkeys_enabled) {
+  if (state.hotkey_recording) {
+    hkSummary.textContent = 'Recording keybind — press any key combo now (Win32 capture paused)';
+  } else if (!state.hotkeys_enabled) {
     hkSummary.textContent = 'Global Win32 hotkeys paused (browser/OBS Lua hotkeys still work)';
   } else {
     hkSummary.textContent = `${okCount}/${boundActions.length} global hotkeys registered in Windows`;
@@ -287,6 +300,11 @@ function renderState() {
 const CODE_TO_KEY = {
   Space: 'SPACE',
   Tab: 'TAB',
+  Enter: 'ENTER',
+  NumpadEnter: 'ENTER',
+  CapsLock: 'CAPSLOCK',
+  ScrollLock: 'SCROLLLOCK',
+  Pause: 'PAUSE',
   ArrowUp: 'UP',
   ArrowDown: 'DOWN',
   ArrowLeft: 'LEFT',
@@ -301,12 +319,18 @@ const CODE_TO_KEY = {
   Equal: 'EQUAL',
   BracketLeft: 'BRACKETLEFT',
   BracketRight: 'BRACKETRIGHT',
+  Backslash: 'BACKSLASH',
   Semicolon: 'SEMICOLON',
   Quote: 'QUOTE',
   Comma: 'COMMA',
   Period: 'PERIOD',
   Slash: 'SLASH',
   Backquote: 'BACKQUOTE',
+  NumpadAdd: 'NUMPADADD',
+  NumpadSubtract: 'NUMPADSUBTRACT',
+  NumpadMultiply: 'NUMPADMULTIPLY',
+  NumpadDivide: 'NUMPADDIVIDE',
+  NumpadDecimal: 'NUMPADDECIMAL',
 };
 
 function parseEventToCombo(e) {
@@ -320,7 +344,7 @@ function parseEventToCombo(e) {
   let base = null;
   if (e.code.startsWith('Digit')) base = e.code.slice(5);
   else if (e.code.startsWith('Key')) base = e.code.slice(3).toUpperCase();
-  else if (/^F([1-9]|1[0-2])$/.test(e.code)) base = e.code;
+  else if (/^F([1-9]|1[0-9]|2[0-4])$/.test(e.code)) base = e.code;
   else if (/^Numpad[0-9]$/.test(e.code)) base = e.code.toUpperCase();
   else if (CODE_TO_KEY[e.code]) base = CODE_TO_KEY[e.code];
 
@@ -330,19 +354,21 @@ function parseEventToCombo(e) {
 }
 
 window.addEventListener('keydown', (e) => {
+  if (e.repeat) return;
   if (recordingAction) {
     e.preventDefault();
     e.stopPropagation();
 
     if (e.code === 'Escape') {
       recordingAction = null;
+      sendPatch({ hotkey_recording: false });
       renderState();
       return;
     }
     if (e.code === 'Backspace' || e.code === 'Delete') {
       const targetAct = recordingAction;
       recordingAction = null;
-      sendPatch({ keybinds: { [targetAct]: '' } });
+      sendPatch({ keybinds: { [targetAct]: '' }, hotkey_recording: false });
       return;
     }
 
@@ -358,7 +384,7 @@ window.addEventListener('keydown', (e) => {
     }
     updatedBinds[recordingAction] = combo;
     recordingAction = null;
-    sendPatch({ keybinds: updatedBinds });
+    sendPatch({ keybinds: updatedBinds, hotkey_recording: false });
     return;
   }
 
@@ -483,6 +509,39 @@ document.querySelectorAll('.copy-btn').forEach((btn) => {
   });
 });
 
+function populateMicDropdown(micResp) {
+  const selMic = document.getElementById('sel-mic');
+  const obsHint = micResp.obs_detected_mic ? ` (${micResp.obs_detected_mic})` : '';
+  selMic.innerHTML = `<option value="">★ Auto-Follow OBS Microphone${obsHint}</option>`;
+  for (const d of micResp.devices || []) {
+    const opt = document.createElement('option');
+    opt.value = String(d.index);
+    opt.textContent = d.name;
+    selMic.appendChild(opt);
+  }
+}
+
+const btnRefreshMics = document.getElementById('btn-refresh-mics');
+if (btnRefreshMics) {
+  btnRefreshMics.addEventListener('click', async () => {
+    btnRefreshMics.disabled = true;
+    const oldTxt = btnRefreshMics.textContent;
+    btnRefreshMics.textContent = 'Scanning...';
+    try {
+      const micResp = await fetch('/api/obs/mics?refresh=true').then((r) => r.json());
+      populateMicDropdown(micResp);
+      if (micResp.state) {
+        state = micResp.state;
+      }
+      renderState();
+    } catch (err) {
+      console.error('Mic refresh failed:', err);
+    } finally {
+      btnRefreshMics.textContent = oldTxt;
+      btnRefreshMics.disabled = false;
+    }
+  });
+}
 // --- Populate Microphones, Models & Initial State ---
 async function initMetadata() {
   try {
@@ -496,15 +555,7 @@ async function initMetadata() {
       document.getElementById('path-lua').value = stResp.lua_plugin_path;
     }
 
-    const selMic = document.getElementById('sel-mic');
-    const obsHint = micResp.obs_detected_mic ? ` (${micResp.obs_detected_mic})` : '';
-    selMic.innerHTML = `<option value="">★ Auto-Follow OBS Microphone${obsHint}</option>`;
-    for (const d of micResp.devices || []) {
-      const opt = document.createElement('option');
-      opt.value = String(d.index);
-      opt.textContent = d.name;
-      selMic.appendChild(opt);
-    }
+    populateMicDropdown(micResp);
 
     const selModel = document.getElementById('sel-model');
     selModel.innerHTML = '';
@@ -547,6 +598,16 @@ function connectWS() {
       } else if (msg.type === 'audio' && msg.visemes) {
         const pct = Math.min(100, Math.round((msg.visemes.level || 0) * 100));
         document.getElementById('vu-fill').style.width = `${pct}%`;
+      } else if (msg.type === 'input') {
+        const lbl = document.getElementById('bongo-input-readout');
+        if (lbl) {
+          const keysTxt = (msg.keys && msg.keys.length) ? msg.keys.join('+') : (msg.last_key || 'Idle');
+          const clkTxt = msg.lmb ? 'LMB ' : (msg.rmb ? 'RMB ' : '');
+          lbl.textContent = `Bongo Tracker: Mouse (${Number(msg.mx).toFixed(2)}, ${Number(msg.my).toFixed(2)}) ${clkTxt}• Key: ${keysTxt}`;
+          lbl.style.color = 'var(--cyan)';
+        }
+      } else if (msg.type === 'reload' && (!msg.target || msg.target === 'all' || msg.target === 'dock')) {
+        window.location.reload();
       }
     } catch (_) {}
   });

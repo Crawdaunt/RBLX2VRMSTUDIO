@@ -358,9 +358,9 @@ def convert_glb_to_vrm(
     # 2) Strip unsupported Blender 5.1 KHR_materials_specular & COLOR_0/COLOR_1 attributes
     strip_unsupported_univrm_features(gltf)
 
-    # Build humanoid bones (strictly validated 19 core VRM 0.0 bones, zero dangling indices)
+    # Build humanoid bones (strictly validated 19-20 core VRM 0.0 bones, zero dangling indices)
     canonical_bones = [
-        "hips", "spine", "chest", "neck", "head",
+        "hips", "spine", "chest", "upperChest", "neck", "head",
         "leftShoulder", "leftUpperArm", "leftLowerArm", "leftHand",
         "rightShoulder", "rightUpperArm", "rightLowerArm", "rightHand",
         "leftUpperLeg", "leftLowerLeg", "leftFoot",

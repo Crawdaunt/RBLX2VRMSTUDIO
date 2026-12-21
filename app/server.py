@@ -155,7 +155,7 @@ async def lifespan(app_instance: FastAPI):
 
 app = FastAPI(
     title="RBLX2VRM Studio — Roblox to VTuber Web Platform",
-    version="2.0.0",
+    version="2.4.5",
     lifespan=lifespan,
 )
 app.add_middleware(
@@ -216,6 +216,7 @@ class OBSTriggerRequest(BaseModel):
     expression: Optional[str] = None
     pose: Optional[str] = None
     toggle: bool = True
+    source: str = "api"
 
 
 def build_starter_pack_zip(vrm_path: Path) -> bytes:
@@ -302,7 +303,7 @@ def health():
     sample_vrm = SAMPLES_DIR / "Suspeeek" / "work" / "Suspeeek.vrm"
     return {
         "ok": True,
-        "version": "2.0.0",
+        "version": "2.4.5",
         "public_web_mode": PUBLIC_WEB_MODE,
         "blender_ok": blender_ok,
         "blender": "ready" if (PUBLIC_WEB_MODE and blender_ok) else blender_exe,
@@ -376,25 +377,62 @@ def api_obs_trigger_get(
     expression: Optional[str] = Query(default=None),
     pose: Optional[str] = Query(default=None),
     toggle: bool = Query(default=True),
+    source: str = Query(default="http"),
 ):
     _require_obs_host_access(request)
-    snap = obs_hub.trigger(expression=expression, pose=pose, toggle=toggle)
+    snap = obs_hub.trigger(expression=expression, pose=pose, toggle=toggle, source=source)
     return {"ok": True, "expression": snap["expression"], "pose": snap["pose"], "state": snap}
 
 
 @app.post("/api/obs/trigger")
 def api_obs_trigger_post(request: Request, req: OBSTriggerRequest):
     _require_obs_host_access(request)
-    snap = obs_hub.trigger(expression=req.expression, pose=req.pose, toggle=req.toggle)
+    snap = obs_hub.trigger(expression=req.expression, pose=req.pose, toggle=req.toggle, source=req.source)
     return {"ok": True, "expression": snap["expression"], "pose": snap["pose"], "state": snap}
 
 
-@app.get("/api/obs/mics")
-def api_obs_list_mics(request: Request):
+@app.get("/api/obs/pause_hotkeys")
+def api_obs_pause_hotkeys(
+    request: Request,
+    seconds: float = Query(default=30.0),
+):
+    """Temporarily pause Win32 RegisterHotKey so OBS Settings -> Hotkeys or /dock can capture Alt+1..0 combos."""
     _require_obs_host_access(request)
+    pause = seconds > 0
+    updated = obs_hub.update_state({"hotkey_recording": pause, "recording_timeout_sec": seconds})
+    return {"ok": True, "hotkey_recording": updated.get("hotkey_recording", False)}
+
+
+@app.get("/api/obs/reload")
+@app.post("/api/obs/reload")
+def api_obs_reload_overlay(
+    request: Request,
+    target: str = Query(default="all"),
+):
+    """Broadcast a live reload signal to connected OBS /obs overlay and/or /dock clients."""
+    _require_obs_host_access(request)
+    clean_target = target.strip().lower()
+    if clean_target not in ("all", "obs", "dock"):
+        clean_target = "all"
+    obs_hub.broadcast_sync({"type": "reload", "target": clean_target, "ts": time.time()})
+    return {"ok": True, "target": clean_target, "clients": len(obs_hub._clients)}
+
+
+@app.get("/api/obs/mics")
+def api_obs_list_mics(
+    request: Request,
+    refresh: bool = Query(default=False),
+):
+    _require_obs_host_access(request)
+    if refresh or not obs_hub.mic.is_stream_healthy():
+        obs_hub.mic.refresh_audio_backend()
+        obs_hub._sync_mic_runtime_fields()
+        obs_hub.broadcast_sync({"type": "state", "state": obs_hub.get_state()})
+    avail = ServerMicLipSync.available_input_devices() if hasattr(ServerMicLipSync, "available_input_devices") else ServerMicLipSync.available_input_names()
     return {
         "devices": ServerMicLipSync.list_input_devices(),
-        "obs_detected_mic": detect_obs_active_mic_name(),
+        "obs_detected_mic": detect_obs_active_mic_name(avail),
+        "state": obs_hub.get_state(),
     }
 
 
@@ -519,6 +557,7 @@ async def ws_obs_endpoint(ws: WebSocket):
                     expression=msg.get("expression"),
                     pose=msg.get("pose"),
                     toggle=bool(msg.get("toggle", True)),
+                    source=str(msg.get("source", "ws")),
                 )
             elif mtype == "patch" and isinstance(msg.get("patch"), dict):
                 obs_hub.update_state(msg["patch"])

@@ -218,12 +218,16 @@
         <span id="active-readout" style="color:var(--cyan); text-transform:none; font-size:11px;">neutral • apose</span>
       </div>
       <div id="pose-grid" class="pad-grid"></div>
+      <div id="bongo-input-readout" style="font-size:10.5px; color:var(--muted); margin-top:2px;">
+        Bongo Mouse/Key Tracker: Standby (Select a Bongo pose to track mouse + keys globally)
+      </div>
     </div>
 
     <!-- MIC LIP-SYNC & AUTO BLINK -->
     <div class="card">
       <div class="card-title">
         <span>OBS Mic Lip-Sync &amp; Idle</span>
+        <button id="btn-refresh-mics" class="btn btn-sm" title="Rescan connected Windows &amp; OBS microphones">Refresh Mics</button>
       </div>
       <div class="grid-2">
         <button id="btn-mic-toggle" class="btn btn-sm active-pill">Mic Lip-Sync: ON</button>
@@ -333,6 +337,6 @@
     </div>
   </div>
 
-  <script type="module" src="/static/dock.js?v=2.0.5"></script>
+  <script type="module" src="/static/dock.js?v=2.4.5"></script>
 </body>
 </html>

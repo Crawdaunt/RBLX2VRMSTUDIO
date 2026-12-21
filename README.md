@@ -1,6 +1,12 @@
-# RBLX2VRM Studio v2.2 — Launch-Ready Roblox Avatar to 3D VTuber (`.VRM`) Web Platform
+# RBLX2VRM Studio v2.4.5 — Launch-Ready Roblox Avatar to 3D VTuber (`.VRM`) Web Platform
 
-Turn **anyone's Roblox avatar** (`R15` or `R6`, `3D Dynamic Heads` or `Classic 2D Faces`) into a broadcast-ready, UniVRM-normalized **3D VTuber model (`.vrm` 0.0)** — complete with **built-in single-webcam Full-Body & Mitt-Hand Motion Tracking**, **Virtual Motion Capture (VMC) OSC UDP streaming** (`VSeeFace` / `Warudo` / `VNyan`), live WebGL preview, 12 facial expressions & `:3` / vowel lip-sync blendshapes, secondary spring-bone cape physics, a downloadable `.ZIP` VTuber Starter Pack, and a native **OBS Studio VTuber Plugin & Global Keybind Deck**.
+Turn **anyone's Roblox avatar** (`R15` or `R6`, `3D Dynamic Heads` or `Classic 2D Faces`) into a broadcast-ready, UniVRM-normalized **3D VTuber model (`.vrm` 0.0)** — complete with **built-in single-webcam Full-Body & Mitt-Hand Motion Tracking**, **Virtual Motion Capture (VMC) OSC UDP streaming** (`VSeeFace` / `Warudo` / `VNyan`), **interactive Bongo Cat-style OBS Desk poses with live Windows mouse/keyboard tracking**, live WebGL preview, 12 facial expressions & `:3` / vowel lip-sync blendshapes, secondary spring-bone cape physics, a downloadable `.ZIP` VTuber Starter Pack, and a native **OBS Studio VTuber Plugin & Global Keybind Deck**.
+
+## What's New in v2.4.5
+- **20-Bone Smooth VRM Rig (`upperChest` + Cross-Joint Feathering):** Added `upperChest` to the normalized spine chain (`hips → spine → chest → upperChest → neck → head`) with smooth `_smoothstep` weight feathering across shoulders, elbows, wrists, hips, knees, and ankles.
+- **Upgraded Webcam Full-Body Tracker:** Upgraded to `pose_landmarker_full`, frame-synced `requestVideoFrameCallback`, 478-point `FaceLandmarker` head matrix (`facialTransformationMatrixes`), gimbal-free elbow pole-vector kinematics, seated desk torso stabilization, anti-dropout wrist hold/decay, and world-space camera-tilt calibration.
+- **Bongo Cat OBS Desk Poses (Mouse + Key Tracking):** Added **`Bongo Gamer`**, **`Bongo Peek :3`**, and **`Bongo Dual-Tap`** with global Win32 mouse/click/key polling (`GetCursorPos` + `GetAsyncKeyState`), sculpted 3D gaming mouse, character-facing beveled mechanical keyboard with cyan press glow, and resting left arm/hand placement that keeps pressed keys 100% visible.
+- **OBS Plugin Reliability & Live Updater:** Fixed double-trigger keybind cancellation (`280 ms` per-action debounce + automatic hotkey capture pause while rebinding), added OBS loopback mic filtering with PortAudio dead-mic auto-recovery + **Refresh Mics** button, and added **`UPDATE_OBS_OVERLAY.bat`** + `/api/obs/reload` for zero-downtime live overlay reloads.
 
 ---
 
@@ -12,7 +18,7 @@ Turn **anyone's Roblox avatar** (`R15` or `R6`, `3D Dynamic Heads` or `Classic 2
   3. **Zero-Key 3D Export Upload**: Visitors drop a `.zip` / `.obj + .mtl + .png` / `.glb` / `.fbx` (up to `64 MB`) exported from Roblox Studio using the built-in 1-line Lua spawner.
 - **Pre-Flight Avatar Compatibility Analyzer**: Inspects any Roblox user's equipped assets (`R15` vs `R6`, `3D Dynamic Head` vs `Classic Head`, `BackAccessory` spring physics, `ShoulderAccessory` anti-clipping clearance, and `3D Layered Clothing` advisories) before rigging.
 - **UniVRM-0.115 Compliant `.VRM` 0.0 Output**:
-  - 19 humanoid bones normalized to exact T-pose with identity rest rotations (`rotation: null`, `scale: null`) and recomputed `inverseBindMatrices` so Unity **UniVRM** apps (**VNyan**, **VSeeFace**, **Warudo**, **Animaze**) load with zero bone-twist errors.
+  - 20 humanoid bones (including `upperChest`) normalized to exact T-pose with identity rest rotations (`rotation: null`, `scale: null`) and recomputed `inverseBindMatrices` so Unity **UniVRM** apps (**VNyan**, **VSeeFace**, **Warudo**, **Animaze**) load with zero bone-twist errors.
   - Automatic `rbx_alphamode overlay` face/skin compositing over `Kd` skin colors while preserving `BLEND` transparency on glasses/visors.
   - Non-layered single-surface 3D eye blink, brow, and `:3` / oval lip-sync deformers (`Blink`, `Blink_L`, `Blink_R`, `A`, `I`, `U`, `E`, `O`, `Joy`, `Fun`, `Angry`, `Sorrow`).
   - Automatic `cape_0..N` spring-bone physics chains for capes, wings, and back accessories.

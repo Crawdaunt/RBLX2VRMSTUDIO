@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+import { BONGO_POSES, BongoDeskRig } from '/static/tracking/bongo_desk.js?v=2.4.4';
 
 const params = new URLSearchParams(window.location.search);
 if (params.get('preview') === '1') {
@@ -21,6 +22,7 @@ renderer.setClearColor(0x000000, 0);
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(32, 1, 0.05, 50);
+const bongoDesk = new BongoDeskRig(scene);
 
 // Clean VTuber stream lighting (matches studio MToon look without floor grid)
 const hemi = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 1.3);
@@ -77,11 +79,24 @@ let lastMocapTime = 0;
 const _tmpMocapQuat = new THREE.Quaternion();
 const _identityQuat = new THREE.Quaternion(0, 0, 0, 1);
 
+let bongoInputState = {
+  mx: 0,
+  my: 0,
+  lmb: false,
+  rmb: false,
+  keys: [],
+  last_key: '',
+  tap_seq: 0,
+};
+let lastWinInputTime = 0;
+const localHeldKeys = new Set();
+
 // Camera presets (base position & lookAt target before zoom/offsets)
 const CAM_PRESETS = {
   upper: { pos: [0.0, 1.18, 1.92], target: [0.0, 1.12, 0.0] },
   face:  { pos: [0.0, 1.35, 1.06], target: [0.0, 1.31, 0.0] },
   full:  { pos: [0.0, 0.96, 3.35], target: [0.0, 0.82, 0.0] },
+  bongo: { pos: [0.0, 1.34, 1.98], target: [0.0, 1.12, 0.14] },
 };
 
 const camCurPos = new THREE.Vector3(0.0, 1.18, 1.92);
@@ -179,6 +194,26 @@ function connectWS() {
           expr: msg.expr || {},
         };
         lastMocapTime = performance.now();
+      } else if (msg.type === 'input') {
+        const hadKeyActivity = Array.isArray(msg.keys) && msg.keys.length > 0;
+        const hadMouseClick = Boolean(msg.lmb || msg.rmb);
+        const hadMouseMove = Math.hypot((Number(msg.mx) || 0) - bongoInputState.mx, (Number(msg.my) || 0) - bongoInputState.my) > 0.015;
+        const winKeys = Array.isArray(msg.keys) ? msg.keys : [];
+        const mergedKeys = Array.from(new Set([...winKeys, ...localHeldKeys]));
+        bongoInputState = {
+          mx: Number(msg.mx) || 0,
+          my: Number(msg.my) || 0,
+          lmb: Boolean(msg.lmb),
+          rmb: Boolean(msg.rmb),
+          keys: mergedKeys,
+          last_key: String(msg.last_key || bongoInputState.last_key || ''),
+          tap_seq: Math.max(Number(msg.tap_seq) || 0, bongoInputState.tap_seq),
+        };
+        if (hadKeyActivity || hadMouseClick || hadMouseMove) {
+          lastWinInputTime = performance.now();
+        }
+      } else if (msg.type === 'reload' && (!msg.target || msg.target === 'all' || msg.target === 'obs')) {
+        window.location.reload();
       }
     } catch (e) {
       console.error('WS parse error:', e);
@@ -248,7 +283,38 @@ const STANDALONE_PRESETS = {
   '0': { pose: 'bounce' },
 };
 
+window.addEventListener('pointermove', (e) => {
+  if (performance.now() - lastWinInputTime < 500) return;
+  const w = Math.max(1, window.innerWidth);
+  const h = Math.max(1, window.innerHeight);
+  bongoInputState.mx = (e.clientX / w) * 2 - 1;
+  bongoInputState.my = (e.clientY / h) * 2 - 1;
+});
+window.addEventListener('pointerdown', (e) => {
+  if (performance.now() - lastWinInputTime < 500) return;
+  if (e.button === 0) bongoInputState.lmb = true;
+  if (e.button === 2) bongoInputState.rmb = true;
+});
+window.addEventListener('pointerup', (e) => {
+  if (performance.now() - lastWinInputTime < 500) return;
+  if (e.button === 0) bongoInputState.lmb = false;
+  if (e.button === 2) bongoInputState.rmb = false;
+});
+window.addEventListener('keyup', (e) => {
+  const k = e.code.startsWith('Key') ? e.code.slice(3).toUpperCase() : (e.code.startsWith('Digit') ? e.code.slice(5) : e.code.replace('Left', '').replace('Right', '').toUpperCase());
+  localHeldKeys.delete(k);
+  bongoInputState.keys = (bongoInputState.keys || []).filter((held) => held !== k || localHeldKeys.has(held));
+});
+
 window.addEventListener('keydown', (e) => {
+  if (e.repeat) return;
+  const kNorm = e.code.startsWith('Key') ? e.code.slice(3).toUpperCase() : (e.code.startsWith('Digit') ? e.code.slice(5) : e.code.replace('Left', '').replace('Right', '').toUpperCase());
+  if (!e.altKey) {
+    localHeldKeys.add(kNorm);
+    bongoInputState.keys = Array.from(new Set([...(bongoInputState.keys || []), ...localHeldKeys]));
+    bongoInputState.last_key = kNorm;
+    bongoInputState.tap_seq += 1;
+  }
   if (isStandaloneOverlay) {
     const keyDigit = e.code.startsWith('Digit') ? e.code.slice(5) : null;
     const preset = keyDigit ? STANDALONE_PRESETS[keyDigit] : null;
@@ -278,6 +344,7 @@ window.addEventListener('keydown', (e) => {
           expression: kind === 'expr' ? val : null,
           pose: kind === 'pose' ? val : null,
           toggle: true,
+          source: 'obs_page',
         }));
       }
       break;
@@ -297,9 +364,11 @@ function animate() {
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
 
-  // Smooth camera framing updates
+  // Smooth camera framing updates (uses Bongo desk framing automatically when Bongo pose is active unless zoomed to face)
   const camCfg = obsState.camera || {};
-  const preset = CAM_PRESETS[camCfg.preset] || CAM_PRESETS.upper;
+  const isBongoPose = BONGO_POSES.has(obsState.pose || '');
+  const basePresetKey = isBongoPose && camCfg.preset !== 'face' ? 'bongo' : (camCfg.preset || 'upper');
+  const preset = CAM_PRESETS[basePresetKey] || CAM_PRESETS.upper;
   const zoom = Math.max(0.4, Math.min(3.0, Number(camCfg.zoom) || 1.0));
   const offX = Number(camCfg.offsetX) || 0.0;
   const offY = Number(camCfg.offsetY) || 0.0;
@@ -328,9 +397,14 @@ function animate() {
       restHipsY = hipsNode.position.y;
     }
 
-    // Verified non-clipping VRM 0.0 poses (or live Webcam Full-Body Mocap stream when active!)
+    // Verified non-clipping VRM 0.0 poses, Bongo Cat Desk poses, or live Webcam Full-Body Mocap stream
     const mocapFresh = mocapState.active && (performance.now() - lastMocapTime < 650);
-    const poseAlpha = 1.0 - Math.exp(-dt * (mocapFresh ? 22.0 : 14.0));
+    const useBongoPose = !mocapFresh && BONGO_POSES.has(obsState.pose || '');
+    const poseAlpha = 1.0 - Math.exp(-dt * (mocapFresh ? 18.0 : 14.0));
+
+    if (!useBongoPose) {
+      bongoDesk.update(currentVrm, 'none', bongoInputState, t, dt);
+    }
 
     if (mocapFresh) {
       for (const bname of Object.keys(currentVrm.humanoid.humanBones)) {
@@ -352,6 +426,14 @@ function animate() {
         hipsNode.position.x += (hx - hipsNode.position.x) * poseAlpha;
         hipsNode.position.y += (hy - hipsNode.position.y) * poseAlpha;
         hipsNode.position.z += (hz - hipsNode.position.z) * poseAlpha;
+      }
+    } else if (useBongoPose) {
+      bongoDesk.update(currentVrm, obsState.pose, bongoInputState, t, dt);
+      for (const bname of Object.keys(currentVrm.humanoid.humanBones)) {
+        const node = currentVrm.humanoid.getNormalizedBoneNode(bname);
+        if (node) {
+          smoothedBones[bname] = [node.rotation.x, node.rotation.y, node.rotation.z];
+        }
       }
     } else {
       const boneTargets = {};

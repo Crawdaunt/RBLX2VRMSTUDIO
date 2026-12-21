@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
-import { VisionRunner } from '/static/tracking/vision_runner.js?v=2.2.0';
-import { VRMFullBodyRetargeter } from '/static/tracking/vrm_retargeter.js?v=2.2.0';
-import { VMCPerformerSender } from '/static/tracking/vmc_sender.js?v=2.2.0';
+import { VisionRunner } from '/static/tracking/vision_runner.js?v=2.3.0';
+import { VRMFullBodyRetargeter } from '/static/tracking/vrm_retargeter.js?v=2.3.0';
+import { VMCPerformerSender } from '/static/tracking/vmc_sender.js?v=2.3.0';
+import { BONGO_POSES, BongoDeskRig } from '/static/tracking/bongo_desk.js?v=2.4.4';
 
 // --- DOM refs ---
 const canvas = document.getElementById('viewport-canvas');
@@ -35,6 +36,18 @@ let webcamActive = false;
 let obsMocapWs = null;
 let lastObsMocapSend = 0;
 
+let bongoInputState = {
+  mx: 0,
+  my: 0,
+  lmb: false,
+  rmb: false,
+  keys: [],
+  last_key: '',
+  tap_seq: 0,
+};
+let lastWinInputTime = 0;
+const studioHeldKeys = new Set();
+
 function ensureObsMocapSocket() {
   if (isPublicWebMode) return null;
   if (obsMocapWs && (obsMocapWs.readyState === WebSocket.OPEN || obsMocapWs.readyState === WebSocket.CONNECTING)) {
@@ -43,6 +56,29 @@ function ensureObsMocapSocket() {
   try {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     obsMocapWs = new WebSocket(`${proto}//${window.location.host}/ws/obs`);
+    obsMocapWs.addEventListener('message', (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'input') {
+          const hadKeyActivity = Array.isArray(msg.keys) && msg.keys.length > 0;
+          const hadMouseClick = Boolean(msg.lmb || msg.rmb);
+          const hadMouseMove = Math.hypot((Number(msg.mx) || 0) - bongoInputState.mx, (Number(msg.my) || 0) - bongoInputState.my) > 0.015;
+          const winKeys = Array.isArray(msg.keys) ? msg.keys : [];
+          bongoInputState = {
+            mx: Number(msg.mx) || 0,
+            my: Number(msg.my) || 0,
+            lmb: Boolean(msg.lmb),
+            rmb: Boolean(msg.rmb),
+            keys: Array.from(new Set([...winKeys, ...studioHeldKeys])),
+            last_key: String(msg.last_key || bongoInputState.last_key || ''),
+            tap_seq: Math.max(Number(msg.tap_seq) || 0, bongoInputState.tap_seq),
+          };
+          if (hadKeyActivity || hadMouseClick || hadMouseMove) {
+            lastWinInputTime = performance.now();
+          }
+        }
+      } catch (_) {}
+    });
     obsMocapWs.addEventListener('close', () => { obsMocapWs = null; });
     obsMocapWs.addEventListener('error', () => {
       try { obsMocapWs.close(); } catch (_) {}
@@ -53,6 +89,39 @@ function ensureObsMocapSocket() {
   }
   return obsMocapWs;
 }
+
+window.addEventListener('pointermove', (e) => {
+  if (performance.now() - lastWinInputTime < 500) return;
+  const w = Math.max(1, window.innerWidth);
+  const h = Math.max(1, window.innerHeight);
+  bongoInputState.mx = (e.clientX / w) * 2 - 1;
+  bongoInputState.my = (e.clientY / h) * 2 - 1;
+});
+window.addEventListener('pointerdown', (e) => {
+  if (performance.now() - lastWinInputTime < 500) return;
+  if (e.button === 0) bongoInputState.lmb = true;
+  if (e.button === 2) bongoInputState.rmb = true;
+});
+window.addEventListener('pointerup', (e) => {
+  if (performance.now() - lastWinInputTime < 500) return;
+  if (e.button === 0) bongoInputState.lmb = false;
+  if (e.button === 2) bongoInputState.rmb = false;
+});
+window.addEventListener('keydown', (e) => {
+  if (e.repeat || ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+  const kNorm = e.code.startsWith('Key') ? e.code.slice(3).toUpperCase() : (e.code.startsWith('Digit') ? e.code.slice(5) : e.code.replace('Left', '').replace('Right', '').toUpperCase());
+  if (!e.altKey) {
+    studioHeldKeys.add(kNorm);
+    bongoInputState.keys = Array.from(new Set([...(bongoInputState.keys || []), ...studioHeldKeys]));
+    bongoInputState.last_key = kNorm;
+    bongoInputState.tap_seq += 1;
+  }
+});
+window.addEventListener('keyup', (e) => {
+  const kNorm = e.code.startsWith('Key') ? e.code.slice(3).toUpperCase() : (e.code.startsWith('Digit') ? e.code.slice(5) : e.code.replace('Left', '').replace('Right', '').toUpperCase());
+  studioHeldKeys.delete(kNorm);
+  bongoInputState.keys = (bongoInputState.keys || []).filter((k) => k !== kNorm || studioHeldKeys.has(k));
+});
 
 function sendObsMocapFrame(payload) {
   const syncChk = document.getElementById('chk-sync-obs');
@@ -117,6 +186,7 @@ scene.add(rimLight);
 
 const grid = new THREE.GridHelper(6, 24, 0x334155, 0x1e293b);
 scene.add(grid);
+const bongoDesk = new BongoDeskRig(scene);
 
 function resizeViewport() {
   const wrap = canvas.parentElement;
@@ -394,10 +464,23 @@ function animate() {
     }
 
     const useMocapPose = webcamActive && retargeter.active;
+    const useBongoPose = !useMocapPose && BONGO_POSES.has(currentPose);
+
+    if (!useBongoPose) {
+      bongoDesk.update(currentVrm, 'none', bongoInputState, t, dt);
+    }
 
     if (useMocapPose) {
       retargeter.applyToVrm(currentVrm, restHipsY, dt);
       // Keep smoothedBones synced so disabling webcam blends seamlessly back into preset poses
+      for (const bname of Object.keys(currentVrm.humanoid.humanBones)) {
+        const node = currentVrm.humanoid.getNormalizedBoneNode(bname);
+        if (node) {
+          smoothedBones[bname] = [node.rotation.x, node.rotation.y, node.rotation.z];
+        }
+      }
+    } else if (useBongoPose) {
+      bongoDesk.update(currentVrm, currentPose, bongoInputState, t, dt);
       for (const bname of Object.keys(currentVrm.humanoid.humanBones)) {
         const node = currentVrm.humanoid.getNormalizedBoneNode(bname);
         if (node) {
@@ -563,6 +646,18 @@ document.querySelectorAll('.pose-btn').forEach((btn) => {
     document.querySelectorAll('.pose-btn').forEach((b) => b.classList.remove('active-pill'));
     btn.classList.add('active-pill');
     currentPose = btn.dataset.pose;
+    if (BONGO_POSES.has(currentPose)) {
+      camera.position.set(0.0, 1.34, 1.98);
+      controls.target.set(0.0, 1.12, 0.14);
+      controls.update();
+      ensureObsMocapSocket();
+    }
+    if (!isPublicWebMode) {
+      const sock = ensureObsMocapSocket();
+      if (sock && sock.readyState === WebSocket.OPEN) {
+        sock.send(JSON.stringify({ type: 'trigger', pose: currentPose, toggle: false, source: 'studio' }));
+      }
+    }
   });
 });
 
@@ -1089,7 +1184,7 @@ async function loadSample() {
       '/api/samples/Suspeeek.vrm',
       'Suspeeek.vrm',
       {
-        human_bones_count: 19,
+        human_bones_count: 20,
         mapped_morphs: EXPR_LIST,
         spring_groups_count: 1,
       },

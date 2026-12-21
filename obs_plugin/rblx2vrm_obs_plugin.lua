@@ -53,8 +53,10 @@ end
 -- Setup WinINet + Kernel32 FFI on Windows for silent localhost HTTP & background server auto-start
 local has_wininet = false
 local has_kernel32 = false
+local has_shell32 = false
 local wininet = nil
 local kernel32 = nil
+local shell32 = nil
 local ffi_ok, ffi = pcall(require, "ffi")
 
 if ffi_ok and ffi.os == "Windows" then
@@ -135,11 +137,21 @@ if ffi_ok and ffi.os == "Windows" then
                 PROCESS_INFORMATION* lpProcessInformation
             );
             BOOL CloseHandle(HANDLE hObject);
+            HANDLE ShellExecuteA(
+                HANDLE hwnd,
+                LPCSTR lpOperation,
+                LPCSTR lpFile,
+                LPCSTR lpParameters,
+                LPCSTR lpDirectory,
+                int nShowCmd
+            );
         ]]
         wininet = ffi.load("wininet")
         has_wininet = (wininet ~= nil)
         kernel32 = ffi.load("kernel32")
         has_kernel32 = (kernel32 ~= nil)
+        shell32 = ffi.load("shell32")
+        has_shell32 = (shell32 ~= nil)
     end)
 end
 
@@ -252,23 +264,26 @@ end
 
 -- All bindable actions registered into OBS -> Settings -> Hotkeys (with default Alt+1..Alt+0 bindings)
 local HOTKEY_DEFS = {
-    { id = "rblx2vrm_expr_neutral",   label = "RBLX2VRM: Expression - Neutral (:3)",   def_key = "OBS_KEY_1", query = "/api/obs/trigger?expression=neutral&toggle=false" },
-    { id = "rblx2vrm_expr_joy",       label = "RBLX2VRM: Expression - Joy (^w^)",      def_key = "OBS_KEY_2", query = "/api/obs/trigger?expression=joy&toggle=true" },
-    { id = "rblx2vrm_expr_fun",       label = "RBLX2VRM: Expression - Fun (Blep :3)",  def_key = "OBS_KEY_3", query = "/api/obs/trigger?expression=fun&toggle=true" },
-    { id = "rblx2vrm_expr_angry",     label = "RBLX2VRM: Expression - Angry (>:3)",    def_key = "OBS_KEY_4", query = "/api/obs/trigger?expression=angry&toggle=true" },
-    { id = "rblx2vrm_expr_sorrow",    label = "RBLX2VRM: Expression - Sorrow (;_;)",   def_key = "OBS_KEY_5", query = "/api/obs/trigger?expression=sorrow&toggle=true" },
-    { id = "rblx2vrm_expr_wink_l",    label = "RBLX2VRM: Expression - Wink Left",      def_key = "OBS_KEY_6", query = "/api/obs/trigger?expression=wink_l&toggle=true" },
-    { id = "rblx2vrm_expr_wink_r",    label = "RBLX2VRM: Expression - Wink Right",     def_key = "OBS_KEY_7", query = "/api/obs/trigger?expression=wink_r&toggle=true" },
-    { id = "rblx2vrm_expr_surprised", label = "RBLX2VRM: Expression - Surprised (:o)", def_key = "OBS_KEY_8", query = "/api/obs/trigger?expression=surprised&toggle=true" },
-    { id = "rblx2vrm_expr_blink",     label = "RBLX2VRM: Expression - Eyes Closed",    def_key = nil,         query = "/api/obs/trigger?expression=blink&toggle=true" },
-    { id = "rblx2vrm_expr_mouth_a",   label = "RBLX2VRM: Expression - Mouth A",        def_key = nil,         query = "/api/obs/trigger?expression=mouth_a&toggle=true" },
-    { id = "rblx2vrm_expr_mouth_i",   label = "RBLX2VRM: Expression - Mouth I",        def_key = nil,         query = "/api/obs/trigger?expression=mouth_i&toggle=true" },
-    { id = "rblx2vrm_expr_mouth_u",   label = "RBLX2VRM: Expression - Mouth U",        def_key = nil,         query = "/api/obs/trigger?expression=mouth_u&toggle=true" },
-    { id = "rblx2vrm_expr_mouth_e",   label = "RBLX2VRM: Expression - Mouth E",        def_key = nil,         query = "/api/obs/trigger?expression=mouth_e&toggle=true" },
-    { id = "rblx2vrm_pose_apose",     label = "RBLX2VRM: Pose - VTuber Idle (A-Pose)", def_key = nil,         query = "/api/obs/trigger?pose=apose&toggle=false" },
-    { id = "rblx2vrm_pose_wave",      label = "RBLX2VRM: Pose - Wave Hello",           def_key = "OBS_KEY_9", query = "/api/obs/trigger?pose=wave&toggle=true" },
-    { id = "rblx2vrm_pose_bounce",    label = "RBLX2VRM: Pose - Happy Bounce",         def_key = "OBS_KEY_0", query = "/api/obs/trigger?pose=bounce&toggle=true" },
-    { id = "rblx2vrm_pose_tpose",     label = "RBLX2VRM: Pose - T-Pose (Rest)",        def_key = nil,         query = "/api/obs/trigger?pose=tpose&toggle=true" },
+    { id = "rblx2vrm_expr_neutral",   label = "RBLX2VRM: Expression - Neutral (:3)",   def_key = "OBS_KEY_1", query = "/api/obs/trigger?expression=neutral&toggle=false&source=obs_lua" },
+    { id = "rblx2vrm_expr_joy",       label = "RBLX2VRM: Expression - Joy (^w^)",      def_key = "OBS_KEY_2", query = "/api/obs/trigger?expression=joy&toggle=true&source=obs_lua" },
+    { id = "rblx2vrm_expr_fun",       label = "RBLX2VRM: Expression - Fun (Blep :3)",  def_key = "OBS_KEY_3", query = "/api/obs/trigger?expression=fun&toggle=true&source=obs_lua" },
+    { id = "rblx2vrm_expr_angry",     label = "RBLX2VRM: Expression - Angry (>:3)",    def_key = "OBS_KEY_4", query = "/api/obs/trigger?expression=angry&toggle=true&source=obs_lua" },
+    { id = "rblx2vrm_expr_sorrow",    label = "RBLX2VRM: Expression - Sorrow (;_;)",   def_key = "OBS_KEY_5", query = "/api/obs/trigger?expression=sorrow&toggle=true&source=obs_lua" },
+    { id = "rblx2vrm_expr_wink_l",    label = "RBLX2VRM: Expression - Wink Left",      def_key = "OBS_KEY_6", query = "/api/obs/trigger?expression=wink_l&toggle=true&source=obs_lua" },
+    { id = "rblx2vrm_expr_wink_r",    label = "RBLX2VRM: Expression - Wink Right",     def_key = "OBS_KEY_7", query = "/api/obs/trigger?expression=wink_r&toggle=true&source=obs_lua" },
+    { id = "rblx2vrm_expr_surprised", label = "RBLX2VRM: Expression - Surprised (:o)", def_key = "OBS_KEY_8", query = "/api/obs/trigger?expression=surprised&toggle=true&source=obs_lua" },
+    { id = "rblx2vrm_expr_blink",     label = "RBLX2VRM: Expression - Eyes Closed",    def_key = nil,         query = "/api/obs/trigger?expression=blink&toggle=true&source=obs_lua" },
+    { id = "rblx2vrm_expr_mouth_a",   label = "RBLX2VRM: Expression - Mouth A",        def_key = nil,         query = "/api/obs/trigger?expression=mouth_a&toggle=true&source=obs_lua" },
+    { id = "rblx2vrm_expr_mouth_i",   label = "RBLX2VRM: Expression - Mouth I",        def_key = nil,         query = "/api/obs/trigger?expression=mouth_i&toggle=true&source=obs_lua" },
+    { id = "rblx2vrm_expr_mouth_u",   label = "RBLX2VRM: Expression - Mouth U",        def_key = nil,         query = "/api/obs/trigger?expression=mouth_u&toggle=true&source=obs_lua" },
+    { id = "rblx2vrm_expr_mouth_e",   label = "RBLX2VRM: Expression - Mouth E",        def_key = nil,         query = "/api/obs/trigger?expression=mouth_e&toggle=true&source=obs_lua" },
+    { id = "rblx2vrm_pose_apose",     label = "RBLX2VRM: Pose - VTuber Idle (A-Pose)", def_key = nil,         query = "/api/obs/trigger?pose=apose&toggle=false&source=obs_lua" },
+    { id = "rblx2vrm_pose_wave",       label = "RBLX2VRM: Pose - Wave Hello",           def_key = "OBS_KEY_9", query = "/api/obs/trigger?pose=wave&toggle=true&source=obs_lua" },
+    { id = "rblx2vrm_pose_bounce",     label = "RBLX2VRM: Pose - Happy Bounce",         def_key = "OBS_KEY_0", query = "/api/obs/trigger?pose=bounce&toggle=true&source=obs_lua" },
+    { id = "rblx2vrm_pose_bongo",      label = "RBLX2VRM: Pose - Bongo Gamer (Mouse+Keys)", def_key = nil,       query = "/api/obs/trigger?pose=bongo&toggle=true&source=obs_lua" },
+    { id = "rblx2vrm_pose_bongo_peek", label = "RBLX2VRM: Pose - Bongo Peek (:3)",       def_key = nil,       query = "/api/obs/trigger?pose=bongo_peek&toggle=true&source=obs_lua" },
+    { id = "rblx2vrm_pose_bongo_hype", label = "RBLX2VRM: Pose - Bongo Dual-Tap",        def_key = nil,       query = "/api/obs/trigger?pose=bongo_hype&toggle=true&source=obs_lua" },
+    { id = "rblx2vrm_pose_tpose",      label = "RBLX2VRM: Pose - T-Pose (Rest)",        def_key = nil,         query = "/api/obs/trigger?pose=tpose&toggle=true&source=obs_lua" },
 }
 
 local hotkey_ids = {}
@@ -360,12 +375,28 @@ local function on_refresh_button(props, prop)
 end
 
 local function on_test_joy(props, prop)
-    http_get_silent("/api/obs/trigger?expression=joy&toggle=false")
+    http_get_silent("/api/obs/trigger?expression=joy&toggle=false&source=obs_lua")
     return true
 end
 
 local function on_test_neutral(props, prop)
-    http_get_silent("/api/obs/trigger?expression=neutral&toggle=false")
+    http_get_silent("/api/obs/trigger?expression=neutral&toggle=false&source=obs_lua")
+    return true
+end
+
+local function on_open_dock(props, prop)
+    local dock_url = server_url .. "/dock"
+    if has_shell32 then
+        shell32.ShellExecuteA(nil, "open", dock_url, nil, nil, 1)
+    else
+        os.execute('start "" "' .. dock_url .. '"')
+    end
+    return true
+end
+
+local function on_pause_global_hk(props, prop)
+    http_get_silent("/api/obs/pause_hotkeys?seconds=30")
+    obs.script_log(obs.LOG_INFO, "[RBLX2VRM] Paused Win32 global hotkeys for 30s so OBS Settings -> Hotkeys can capture keys.")
     return true
 end
 
@@ -526,6 +557,8 @@ function script_properties()
         "Apply 'RBLX2VRM Avatar' to Target Scene Now",
         on_apply_button
     )
+    obs.obs_properties_add_button(props, "btn_open_dock", "Open Expression & Keybind Deck (/dock)", on_open_dock)
+    obs.obs_properties_add_button(props, "btn_pause_hk", "Pause Global Hotkeys 30s (For OBS Settings -> Hotkeys)", on_pause_global_hk)
     obs.obs_properties_add_button(props, "btn_test_joy", "Test Expression: Joy (^w^)", on_test_joy)
     obs.obs_properties_add_button(props, "btn_test_neutral", "Reset Expression: Neutral (:3)", on_test_neutral)
     return props

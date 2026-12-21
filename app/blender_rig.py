@@ -1023,8 +1023,10 @@ def build_rig_and_export(args: argparse.Namespace) -> None:
         hp_c = (hp_mn + hp_mx) * 0.5
 
     hips_z = (hp_mn.z + hp_mx.z) * 0.5
-    spine_z = ch_mn.z + (ch_mx.z - ch_mn.z) * 0.25
-    chest_z = ch_mn.z + (ch_mx.z - ch_mn.z) * 0.65
+    torso_h = max(ch_mx.z - ch_mn.z, 0.12)
+    spine_z = ch_mn.z + torso_h * 0.14
+    chest_z = ch_mn.z + torso_h * 0.45
+    upper_chest_z = ch_mn.z + torso_h * 0.76
     neck_z = hd_mn.z - 0.01
     head_z = hd_mn.z + (hd_mx.z - hd_mn.z) * 0.15
     head_top_z = hd_mx.z
@@ -1171,21 +1173,22 @@ def build_rig_and_export(args: argparse.Namespace) -> None:
         b.align_roll(Vector(roll_axis))
         return b
 
-    # Core Humanoid Skeleton (VRM 0.0 required + recommended)
+    # Core Humanoid Skeleton (VRM 0.0 required + recommended + upperChest for smooth mocap spine twist)
     add_bone("hips", (0.0, ch_c.y, hips_z), (0.0, ch_c.y, spine_z), None)
     add_bone("spine", (0.0, ch_c.y, spine_z), (0.0, ch_c.y, chest_z), "hips")
-    add_bone("chest", (0.0, ch_c.y, chest_z), (0.0, ch_c.y, neck_z), "spine")
-    add_bone("neck", (0.0, hd_c.y, neck_z), (0.0, hd_c.y, head_z), "chest")
+    add_bone("chest", (0.0, ch_c.y, chest_z), (0.0, ch_c.y, upper_chest_z), "spine")
+    add_bone("upperChest", (0.0, ch_c.y, upper_chest_z), (0.0, ch_c.y, neck_z), "chest")
+    add_bone("neck", (0.0, hd_c.y, neck_z), (0.0, hd_c.y, head_z), "upperChest")
     add_bone("head", (0.0, hd_c.y, head_z), (0.0, hd_c.y, head_top_z), "neck")
 
     # Right Arm (+X) — centered along r_shoulder_pivot.y and r_shoulder_pivot.z
-    add_bone("rightShoulder", (ch_mx.x * 0.45, r_shoulder_pivot.y, r_shoulder_pivot.z), (r_upper_arm_x, r_shoulder_pivot.y, r_shoulder_pivot.z), "chest", (0, 0, 1))
+    add_bone("rightShoulder", (ch_mx.x * 0.45, r_shoulder_pivot.y, r_shoulder_pivot.z), (r_upper_arm_x, r_shoulder_pivot.y, r_shoulder_pivot.z), "upperChest", (0, 0, 1))
     add_bone("rightUpperArm", (r_upper_arm_x, r_shoulder_pivot.y, r_shoulder_pivot.z), (r_lower_arm_x, r_shoulder_pivot.y, r_shoulder_pivot.z), "rightShoulder", (0, 0, 1))
     add_bone("rightLowerArm", (r_lower_arm_x, r_shoulder_pivot.y, r_shoulder_pivot.z), (r_hand_x, r_shoulder_pivot.y, r_shoulder_pivot.z), "rightUpperArm", (0, 0, 1))
     add_bone("rightHand", (r_hand_x, r_shoulder_pivot.y, r_shoulder_pivot.z), (r_hand_tip_x, r_shoulder_pivot.y, r_shoulder_pivot.z), "rightLowerArm", (0, 0, 1))
 
     # Left Arm (-X) — centered along l_shoulder_pivot.y and l_shoulder_pivot.z
-    add_bone("leftShoulder", (ch_mn.x * 0.45, l_shoulder_pivot.y, l_shoulder_pivot.z), (l_upper_arm_x, l_shoulder_pivot.y, l_shoulder_pivot.z), "chest", (0, 0, 1))
+    add_bone("leftShoulder", (ch_mn.x * 0.45, l_shoulder_pivot.y, l_shoulder_pivot.z), (l_upper_arm_x, l_shoulder_pivot.y, l_shoulder_pivot.z), "upperChest", (0, 0, 1))
     add_bone("leftUpperArm", (l_upper_arm_x, l_shoulder_pivot.y, l_shoulder_pivot.z), (l_lower_arm_x, l_shoulder_pivot.y, l_shoulder_pivot.z), "leftShoulder", (0, 0, 1))
     add_bone("leftLowerArm", (l_lower_arm_x, l_shoulder_pivot.y, l_shoulder_pivot.z), (l_hand_x, l_shoulder_pivot.y, l_shoulder_pivot.z), "leftUpperArm", (0, 0, 1))
     add_bone("leftHand", (l_hand_x, l_shoulder_pivot.y, l_shoulder_pivot.z), (l_hand_tip_x, l_shoulder_pivot.y, l_shoulder_pivot.z), "leftLowerArm", (0, 0, 1))
@@ -1217,61 +1220,158 @@ def build_rig_and_export(args: argparse.Namespace) -> None:
             y_top = ch_mn.y - 0.03
             y_mid = (y_top + c_back_y) * 0.55
             y_bot = c_back_y + 0.05
-            add_bone("cape_0", (0.0, y_top, z_top), (0.0, y_mid, z_mid), "chest")
+            add_bone("cape_0", (0.0, y_top, z_top), (0.0, y_mid, z_mid), "upperChest")
             add_bone("cape_1", (0.0, y_mid, z_mid), (0.0, y_bot, z_bot), "cape_0")
             spring_groups.append({
                 "comment": "Cape",
-                "stiffiness": 1.1,
-                "gravityPower": 0.25,
+                "stiffiness": 0.95,
+                "gravityPower": 0.28,
                 "gravityDir": {"x": 0.0, "y": -1.0, "z": 0.0},
-                "dragForce": 0.45,
-                "hitRadius": 0.03,
+                "dragForce": 0.55,
+                "hitRadius": 0.035,
                 # In VRM 0.0 VRMSpringBone, 'bones' lists root bones of each chain (children are traversed automatically)
                 "bones": ["cape_0"],
             })
 
     bpy.ops.object.mode_set(mode="OBJECT")
 
-    # Assign clean weights to body parts
+    # Assign smooth blended weights across joints so mocap bends, forearm twists, and torso leans look fluid
+    def _smoothstep(edge0: float, edge1: float, x: float) -> float:
+        if abs(edge1 - edge0) < 1e-6:
+            return 1.0 if x >= edge1 else 0.0
+        t = max(0.0, min(1.0, (x - edge0) / (edge1 - edge0)))
+        return t * t * (3.0 - 2.0 * t)
+
     if parts["mode"] == "roblox_split":
         if head_obj:
             assign_vertex_group(head_obj, "head")
         if hips_obj and hips_obj != chest_obj:
-            # Blend hips -> spine smoothly
+            # Blend hips -> spine smoothly across waist
             mn, mx, _ = obj_world_bbox(hips_obj)
             h_span = max(mx.z - mn.z, 0.01)
             w_h, w_s = {}, {}
             for v in hips_obj.data.vertices:
                 t = (v.co.z - mn.z) / h_span
-                ws = max(0.0, min(0.45, (t - 0.5) * 0.9))
+                ws = 0.50 * _smoothstep(0.38, 0.96, t)
                 w_h[v.index] = 1.0 - ws
-                if ws > 0:
+                if ws > 0.0:
                     w_s[v.index] = ws
             assign_vertex_group(hips_obj, "hips", w_h)
             if w_s:
                 assign_vertex_group(hips_obj, "spine", w_s)
         if chest_obj:
+            # Smooth 4-bone distribution across spine -> chest -> upperChest (plus subtle hips base overlap)
             mn, mx, _ = obj_world_bbox(chest_obj)
             c_span = max(mx.z - mn.z, 0.01)
-            w_s, w_c = {}, {}
+            w_h, w_s, w_c, w_uc = {}, {}, {}, {}
             for v in chest_obj.data.vertices:
                 t = (v.co.z - mn.z) / c_span
-                wc = max(0.0, min(1.0, (t - 0.15) / 0.45))
-                w_c[v.index] = wc
-                w_s[v.index] = 1.0 - wc
+                wh = 0.35 * (1.0 - _smoothstep(0.0, 0.22, t))
+                rem = 1.0 - wh
+                # Smooth partition between spine (0..0.38), chest (0.25..0.75), upperChest (0.62..1.0)
+                w_uc_raw = _smoothstep(0.55, 0.88, t)
+                w_s_raw = 1.0 - _smoothstep(0.12, 0.45, t)
+                w_c_raw = max(0.0, 1.0 - w_s_raw - w_uc_raw)
+                tot = w_s_raw + w_c_raw + w_uc_raw
+                if tot < 1e-6:
+                    w_c_raw, tot = 1.0, 1.0
+                if wh > 1e-4:
+                    w_h[v.index] = wh
+                w_s[v.index] = rem * (w_s_raw / tot)
+                w_c[v.index] = rem * (w_c_raw / tot)
+                w_uc[v.index] = rem * (w_uc_raw / tot)
+            if w_h:
+                assign_vertex_group(chest_obj, "hips", w_h)
             assign_vertex_group(chest_obj, "spine", w_s)
             assign_vertex_group(chest_obj, "chest", w_c)
+            assign_vertex_group(chest_obj, "upperChest", w_uc)
 
-        # Limbs: supports R15 (3 parts), R6 (1 part), or 2-part
-        def weight_limb(limb_list, b_top: str, b_mid: str, b_bot: str, axis: str):
+        # Limbs: supports R15 (3 parts), R6 (1 part), or 2-part with soft cross-joint feathering
+        def weight_limb(
+            limb_list,
+            b_root: str,
+            b_top: str,
+            b_mid: str,
+            b_bot: str,
+            axis: str,
+            prox_joint: float,
+            mid_joint: float,
+            dist_joint: float,
+        ):
             n = len(limb_list)
             if n == 0:
                 return
             if n >= 3:
-                assign_vertex_group(limb_list[0][0], b_top)
-                assign_vertex_group(limb_list[1][0], b_mid)
+                # Part 0: UpperArm / UpperLeg — feather proximal collar/hip & distal elbow/knee seam
+                up_obj = limb_list[0][0]
+                wr0, wt0, wm0 = {}, {}, {}
+                prox_band = 0.050
+                mid_band = 0.042
+                for v in up_obj.data.vertices:
+                    cval = abs(v.co.x) if axis == "X" else v.co.z
+                    # Proximity to shoulder/hip root
+                    w_root = 0.28 * (1.0 - _smoothstep(0.0, prox_band, abs(cval - abs(prox_joint)))) if axis == "X" else 0.25 * _smoothstep(prox_joint - 0.025, prox_joint + 0.035, v.co.z)
+                    # Proximity to elbow/knee seam (mid_joint)
+                    d_mid = abs(mid_joint) - cval if axis == "X" else cval - mid_joint
+                    w_mid = 0.42 * (1.0 - _smoothstep(-mid_band, mid_band * 0.5, d_mid)) if axis == "X" else 0.42 * (1.0 - _smoothstep(-mid_band * 0.5, mid_band, cval - mid_joint))
+                    w_top = max(0.25, 1.0 - w_root - w_mid)
+                    tot = w_root + w_top + w_mid
+                    if w_root > 1e-4:
+                        wr0[v.index] = w_root / tot
+                    wt0[v.index] = w_top / tot
+                    if w_mid > 1e-4:
+                        wm0[v.index] = w_mid / tot
+                if wr0:
+                    assign_vertex_group(up_obj, b_root, wr0)
+                assign_vertex_group(up_obj, b_top, wt0)
+                if wm0:
+                    assign_vertex_group(up_obj, b_mid, wm0)
+
+                # Part 1: LowerArm / LowerLeg — feather elbow/knee top & wrist/ankle cuff seam
+                lo_obj = limb_list[1][0]
+                wt1, wm1, wb1 = {}, {}, {}
+                dist_band = 0.026
+                for v in lo_obj.data.vertices:
+                    cval = abs(v.co.x) if axis == "X" else v.co.z
+                    if axis == "X":
+                        # Near elbow (cval close to |mid_joint|): feather up to 44% b_top so pronation twist & elbow bend stay smooth
+                        w_top = 0.44 * (1.0 - _smoothstep(abs(mid_joint) - 0.012, abs(mid_joint) + mid_band, cval))
+                        # Near wrist (cval close to |dist_joint|): feather up to 34% b_bot
+                        w_bot = 0.34 * _smoothstep(abs(dist_joint) - dist_band, abs(dist_joint) + 0.010, cval)
+                    else:
+                        # Near knee (v.co.z close to mid_joint): feather up to 44% b_top
+                        w_top = 0.44 * _smoothstep(mid_joint - mid_band, mid_joint + 0.012, cval)
+                        # Near ankle (v.co.z close to dist_joint): feather up to 32% b_bot
+                        w_bot = 0.32 * (1.0 - _smoothstep(dist_joint - 0.010, dist_joint + dist_band, cval))
+                    w_mid = max(0.30, 1.0 - w_top - w_bot)
+                    tot = w_top + w_mid + w_bot
+                    if w_top > 1e-4:
+                        wt1[v.index] = w_top / tot
+                    wm1[v.index] = w_mid / tot
+                    if w_bot > 1e-4:
+                        wb1[v.index] = w_bot / tot
+                if wt1:
+                    assign_vertex_group(lo_obj, b_top, wt1)
+                assign_vertex_group(lo_obj, b_mid, wm1)
+                if wb1:
+                    assign_vertex_group(lo_obj, b_bot, wb1)
+
+                # Part 2+: Hand / Foot — feather proximal wrist/ankle edge slightly to forearm/shin
                 for extra in limb_list[2:]:
-                    assign_vertex_group(extra[0], b_bot)
+                    ex_obj = extra[0]
+                    wm2, wb2 = {}, {}
+                    for v in ex_obj.data.vertices:
+                        cval = abs(v.co.x) if axis == "X" else v.co.z
+                        if axis == "X":
+                            w_mid = 0.28 * (1.0 - _smoothstep(abs(dist_joint) - 0.008, abs(dist_joint) + 0.022, cval))
+                        else:
+                            w_mid = 0.26 * _smoothstep(dist_joint - 0.018, dist_joint + 0.012, cval)
+                        if w_mid > 1e-4:
+                            wm2[v.index] = w_mid
+                        wb2[v.index] = 1.0 - w_mid
+                    if wm2:
+                        assign_vertex_group(ex_obj, b_mid, wm2)
+                    assign_vertex_group(ex_obj, b_bot, wb2)
             elif n == 2:
                 assign_vertex_group(limb_list[0][0], b_top)
                 dist_obj = limb_list[1][0]
@@ -1295,8 +1395,6 @@ def build_rig_and_export(args: argparse.Namespace) -> None:
                 assign_vertex_group(dist_obj, b_bot, wb)
             else:
                 obj = limb_list[0][0]
-                mn, mx, _ = obj_world_bbox(obj)
-                # Split along limb axis
                 coords = [abs(v.co.x) if axis == "X" else -v.co.z for v in obj.data.vertices]
                 c_min, c_max = min(coords), max(coords)
                 span = max(c_max - c_min, 0.01)
@@ -1317,55 +1415,54 @@ def build_rig_and_export(args: argparse.Namespace) -> None:
                 assign_vertex_group(obj, b_mid, w2)
                 assign_vertex_group(obj, b_bot, w3)
 
-        weight_limb(parts["right_arm"], "rightUpperArm", "rightLowerArm", "rightHand", "X")
-        weight_limb(parts["left_arm"], "leftUpperArm", "leftLowerArm", "leftHand", "X")
-        weight_limb(parts["right_leg"], "rightUpperLeg", "rightLowerLeg", "rightFoot", "Z")
-        weight_limb(parts["left_leg"], "leftUpperLeg", "leftLowerLeg", "leftFoot", "Z")
+        weight_limb(parts["right_arm"], "rightShoulder", "rightUpperArm", "rightLowerArm", "rightHand", "X", r_upper_arm_x, r_lower_arm_x, r_hand_x)
+        weight_limb(parts["left_arm"], "leftShoulder", "leftUpperArm", "leftLowerArm", "leftHand", "X", l_upper_arm_x, l_lower_arm_x, l_hand_x)
+        weight_limb(parts["right_leg"], "hips", "rightUpperLeg", "rightLowerLeg", "rightFoot", "Z", r_hip_z, r_knee_z, r_ankle_z)
+        weight_limb(parts["left_leg"], "hips", "leftUpperLeg", "leftLowerLeg", "leftFoot", "Z", l_hip_z, l_knee_z, l_ankle_z)
 
         # Accessories (Handle*)
         cape_set = {item[0] for item in cape_objs}
         for obj, mn, mx, c in parts["handles"]:
             if obj in cape_set:
-                # Upper cape follows chest/spine, lower cape smoothly transfers to cape_0/cape_1 spring bones!
+                # Upper cape anchors smoothly onto upperChest + chest, lower cape transfers into spring bones
                 c_span = max(mx.z - mn.z, 0.01)
-                w_ch, w_c0, w_c1 = {}, {}, {}
+                w_uc, w_c0, w_c1 = {}, {}, {}
                 for v in obj.data.vertices:
-                    # t=0 at top, t=1 at bottom hem
                     t = (mx.z - v.co.z) / c_span
-                    if t < 0.32:
-                        w_ch[v.index] = 1.0
+                    if t < 0.30:
+                        w_uc[v.index] = 1.0
                     elif t < 0.65:
-                        b = (t - 0.32) / 0.33
-                        w_ch[v.index] = 1.0 - b
+                        b = (t - 0.30) / 0.35
+                        w_uc[v.index] = 1.0 - b
                         w_c0[v.index] = b
                     else:
                         b = min(1.0, (t - 0.65) / 0.30)
                         w_c0[v.index] = 1.0 - b
                         w_c1[v.index] = b
-                assign_vertex_group(obj, "chest", w_ch)
+                assign_vertex_group(obj, "upperChest", w_uc)
                 assign_vertex_group(obj, "cape_0", w_c0)
                 assign_vertex_group(obj, "cape_1", w_c1)
             elif c.z > hd_mn.z - 0.04 and abs(c.x) < hd_mx.x * 1.9:
-                # Hair / Hat / Glasses / Head accessory -> head (with slight chest blend if long hair drapes below neck)
+                # Hair / Hat / Glasses / Head accessory -> head (with smooth upperChest drape if long hair extends past neck)
                 if mn.z < neck_z - 0.06:
-                    w_hd, w_ch = {}, {}
+                    w_hd, w_uc = {}, {}
                     for v in obj.data.vertices:
                         if v.co.z >= neck_z:
                             w_hd[v.index] = 1.0
                         else:
                             t = min(1.0, (neck_z - v.co.z) / max(0.08, neck_z - mn.z))
                             w_hd[v.index] = 1.0 - 0.55 * t
-                            w_ch[v.index] = 0.55 * t
+                            w_uc[v.index] = 0.55 * t
                     assign_vertex_group(obj, "head", w_hd)
-                    assign_vertex_group(obj, "chest", w_ch)
+                    assign_vertex_group(obj, "upperChest", w_uc)
                 else:
                     assign_vertex_group(obj, "head")
             elif c.z >= shoulder_z - 0.05 and c.x > ch_mx.x * 0.75:
-                # Right shoulder accessory (like plushie) -> rightShoulder (upright!)
                 assign_vertex_group(obj, "rightShoulder")
             elif c.z >= shoulder_z - 0.05 and c.x < ch_mn.x * 0.75:
-                # Left shoulder accessory -> leftShoulder
                 assign_vertex_group(obj, "leftShoulder")
+            elif c.z >= upper_chest_z:
+                assign_vertex_group(obj, "upperChest")
             elif c.z >= spine_z:
                 assign_vertex_group(obj, "chest")
             else:
@@ -1470,7 +1567,7 @@ def build_rig_and_export(args: argparse.Namespace) -> None:
         "actual_height": float(all_mx.z - all_mn.z),
         "body_height": float(b_mx.z - b_mn.z),
         "human_bones": [
-            "hips", "spine", "chest", "neck", "head",
+            "hips", "spine", "chest", "upperChest", "neck", "head",
             "leftShoulder", "leftUpperArm", "leftLowerArm", "leftHand",
             "rightShoulder", "rightUpperArm", "rightLowerArm", "rightHand",
             "leftUpperLeg", "leftLowerLeg", "leftFoot",

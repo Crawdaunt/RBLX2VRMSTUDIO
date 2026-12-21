@@ -12,11 +12,21 @@ function smoothingAlpha(dt, cutoffHz) {
 export function presetToOneEuroParams(strength = 0.45) {
   const s = Math.max(0.0, Math.min(1.0, Number(strength) || 0.45));
   return {
-    // Low smoothing (0.0) -> minCutoff 2.8 Hz, beta 0.85
-    // High smoothing (1.0) -> minCutoff 0.45 Hz, beta 0.08
-    minCutoff: 2.8 - s * 2.35,
-    beta: 0.85 - s * 0.77,
-    dCutoff: 1.2,
+    // Low smoothing (0.0) -> minCutoff 1.75 Hz, beta 1.55 (snappy, minimal latency)
+    // Med smoothing (0.45) -> minCutoff 1.15 Hz, beta 1.05 (steady idle, fast waves)
+    // High smoothing (1.0) -> minCutoff 0.42 Hz, beta 0.35 (ultra-silky)
+    minCutoff: 1.75 - s * 1.33,
+    beta: 1.55 - s * 1.20,
+    dCutoff: 1.4,
+  };
+}
+
+export function presetToScalarOneEuroParams(strength = 0.45) {
+  const s = Math.max(0.0, Math.min(1.0, Number(strength) || 0.45));
+  return {
+    minCutoff: 2.2 - s * 1.35,
+    beta: 1.6 - s * 1.1,
+    dCutoff: 1.5,
   };
 }
 
@@ -150,13 +160,16 @@ export class OneEuroQuatFilter {
 }
 
 /**
- * Stores neutral posture offsets for camera-tilt / posture calibration.
+ * Stores neutral posture & camera-tilt compensation offsets.
+ * Camera pitch/roll tilt is leveled in world space BEFORE solving arms & torso so
+ * calibrating a tilted webcam keeps both torso and arm directions accurate.
  */
 const CALIBRATABLE_BONES = new Set(['hips', 'spine', 'chest', 'upperChest', 'neck', 'head']);
 
 export class PoseCalibrator {
   constructor() {
-    this.offsetsInv = new Map(); // boneName -> Quaternion (inverse of neutral captured rotation)
+    this.cameraLevelInv = new THREE.Quaternion(0, 0, 0, 1);
+    this.offsetsInv = new Map(); // boneName -> Quaternion (inverse of neutral captured local rotation)
     this.hipNeutralPos = null;
     this.isCalibrated = false;
     this._pendingCapture = false;
@@ -197,8 +210,13 @@ export class PoseCalibrator {
     return this._pendingCapture;
   }
 
-  capture(rawBoneQuats, rawHipPos = null) {
+  capture(rawBoneQuats, rawHipPos = null, neutralTorsoWorld = null) {
     this.offsetsInv.clear();
+    if (neutralTorsoWorld) {
+      this.cameraLevelInv.copy(neutralTorsoWorld).normalize().invert();
+    } else {
+      this.cameraLevelInv.set(0, 0, 0, 1);
+    }
     for (const [bname, q] of Object.entries(rawBoneQuats)) {
       if (CALIBRATABLE_BONES.has(bname) && q) {
         this.offsetsInv.set(bname, q.clone().normalize().invert());
@@ -211,9 +229,17 @@ export class PoseCalibrator {
 
   reset() {
     this.cancelCountdown();
+    this.cameraLevelInv.set(0, 0, 0, 1);
     this.offsetsInv.clear();
     this.hipNeutralPos = null;
     this.isCalibrated = false;
+  }
+
+  applyWorldTilt(vec) {
+    if (this.isCalibrated) {
+      vec.applyQuaternion(this.cameraLevelInv);
+    }
+    return vec;
   }
 
   applyBoneOffset(boneName, rawQuat, outQuat) {
